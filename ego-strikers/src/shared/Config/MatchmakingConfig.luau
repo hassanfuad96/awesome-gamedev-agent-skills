@@ -7,11 +7,13 @@
 -- Times are seconds. The queue lives in MemoryStore, which is shared by every server of the
 -- experience and forgets entries when they expire.
 
+local GameConfig = require(script.Parent.GameConfig)
+
 local MatchmakingConfig = {
 	Enabled = true,
 
-	-- A full match. FullSize should be 2 * GameConfig.TeamSize.
-	FullSize = 10,
+	-- A full match: both teams complete (22 players at 11 a side).
+	FullSize = GameConfig.TeamSize * 2,
 	-- If the longest-waiting player has queued for RelaxAfterSeconds, start with fewer.
 	MinPlayers = 2,
 	RelaxAfterSeconds = 30,

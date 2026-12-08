@@ -38,7 +38,7 @@ Rojo syncs it into Studio.
 | Shooting | Hold to charge, release to shoot. The server times the charge itself. Charging past the sweet spot (85%) adds power but also spread and height, so a full charge is not always the best shot. Looking up or down with the camera changes the height. |
 | Tackling | A lunge plus a server check of range and facing. A clean tackle knocks the ball loose towards you and slows the carrier briefly. A missed tackle slows you instead, and tackles have a cooldown. |
 | Sprint | Hold to sprint, which uses stamina. The server sets every walk speed. Dribbling and recovering from a tackle slow you down. |
-| Match | Blue and Red teams (up to 5 each) in formation slots. A 5-second countdown, a 5-minute clock that pauses after goals, a kickoff for the team that conceded, a results screen, then the next match. |
+| Match | Blue and Red teams (up to 11 each) in a 4-4-2. There are no goalkeeper rules: the keeper is an outfield player who starts on the goal line. A 5-second countdown, a 5-minute clock that pauses after goals, a kickoff for the team that conceded, a results screen, then the next match. |
 | Goals | Checked on the server: the whole ball must cross the line between the posts and under the bar. The ball is marked dead in the same frame, so a goal can't count twice. The game credits scorer, assist and own goals. |
 | HUD | Score, timer and phase at the top. Countdown and goal banners. Stamina bar, shot-charge bar with a sweet-spot marker, and a locked EGO bar. Touch buttons that dim when an action isn't available. Key hints on PC. |
 | Camera | Over-the-shoulder follow camera (drag or right mouse to rotate, zoom 9 to 26), an optional ball cam, and a short orbit of the goal after a score. |
@@ -111,8 +111,8 @@ Everything in this phase can only be tested in a published place with real clien
    every server of the experience shares.
 2. One lobby server at a time holds a "leader" lock. Every 4 seconds it reads the queue,
    oldest first.
-3. With 10 players queued it makes a full 5v5. If the longest-waiting player has waited 30
-   seconds, it starts with whoever is there (at least 2, even numbers only, so 1v1 up to 4v4).
+3. With 22 players queued it makes a full 11v11. If the longest-waiting player has waited 30
+   seconds, it starts with whoever is there (at least 2, even numbers only, so anything from 1v1 to 10v10).
 4. The leader reserves a private server, saves the roster (who, and which team) and gives each
    player an assignment. Players are split between the teams in queue order.
 5. Each lobby server sees the assignments for its own players and teleports them.
@@ -153,8 +153,8 @@ Every MemoryStore and teleport call is wrapped in `pcall`.
 
 ### Before you publish
 
-- Set the place's **maximum players to 10** (Game Settings → Places → Configure). The lobby
-  pitch has 10 slots; anyone beyond that would be a spectator with no team.
+- Set the place's **maximum players to 22** (Game Settings → Places → Configure). The pitch
+  has 22 slots; anyone beyond that would be a spectator with no team.
 - Teleports within one experience need no extra permission.
 - Not built: parties (queue with friends), skill-based matching, region preference, and a
   penalty for abandoning. Teams are simply alternated in queue order.
@@ -608,8 +608,8 @@ Walls, goals, markings, spawn positions, goal detection and movement bounds all 
 
 | Preset | Studs | Real size | Goal (studs) | Notes |
 |---|---|---|---|---|
-| `Full` (default) | 375 × 243 | 105 × 68 m | 26 × 9 | A real football pitch. Made for 11 a side; with 5 a side it is very open. |
-| `SevenASide` | 214 × 143 | 60 × 40 m | 24 × 9 | Fits 5 a side with room to run. |
+| `Full` (default) | 375 × 243 | 105 × 68 m | 26 × 9 | A real football pitch, for the default 11 a side. |
+| `SevenASide` | 214 × 143 | 60 × 40 m | 24 × 9 | Fits 5 to 7 a side (lower `TeamSize` to match). |
 | `Futsal` | 140 × 84 | 39 × 23.5 m | 24 × 9 | The original arena. Fast and crowded. |
 
 The scale is 1 stud ≈ 0.28 m. Sprint speed (26 studs/s, about 7 m/s) is close to a real
@@ -633,7 +633,7 @@ ones to try in playtests:
 ## Not built yet
 
 - **Phase 6 follow-ups:** tune `SecurityConfig` with real players and then enable kicking,
-  bots for testing a full 5v5 alone, automated tests for the services, and analytics.
+  bots for testing a full 11v11 alone, automated tests for the services, and analytics.
 
 - **Phase 2 follow-ups:** parties, skill-based matching, region preference, a penalty for
   abandoning, and restoring the EGO meter on rejoin.

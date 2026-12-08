@@ -463,7 +463,8 @@ local function buildRewards(playerGui: Instance)
 	local card = Instance.new("Frame")
 	card.Name = "Card"
 	card.AnchorPoint = Vector2.new(0.5, 0)
-	card.Position = UDim2.fromScale(0.5, 0.47)
+	-- Below the results panel, which is tall enough for 11 players a side.
+	card.Position = UDim2.fromScale(0.5, 0.565)
 	card.Size = UDim2.fromOffset(460, 190)
 	card.BackgroundColor3 = PANEL
 	card.BackgroundTransparency = 0.08

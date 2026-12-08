@@ -22,7 +22,10 @@ local MUTED = Color3.fromRGB(120, 130, 150)
 local GOLD = Color3.fromRGB(255, 200, 40)
 local FONT = Enum.Font.GothamBlack
 local FONT_BODY = Enum.Font.GothamBold
-local ROW_HEIGHT = 20
+local ROW_HEIGHT = 16
+local HEADER_HEIGHT = 64
+local COLUMN_HEADING = 22
+local COLUMN_HEIGHT = COLUMN_HEADING + GameConfig.TeamSize * ROW_HEIGHT
 local STATS = { "Goals", "Assists", "Tackles" }
 
 local ResultsController = {}
@@ -77,7 +80,7 @@ local function fillColumn(column: Frame, team: Team?)
 		local row = Instance.new("Frame")
 		row.Name = "Row"
 		row.BackgroundTransparency = 1
-		row.Position = UDim2.fromOffset(0, 22 + (index - 1) * ROW_HEIGHT)
+		row.Position = UDim2.fromOffset(0, COLUMN_HEADING + (index - 1) * ROW_HEIGHT)
 		row.Size = UDim2.new(1, 0, 0, ROW_HEIGHT - 2)
 		local name = label(row, player.DisplayName, UDim2.new(1, -96, 1, 0), UDim2.fromOffset(0, 0))
 		name.TextXAlignment = Enum.TextXAlignment.Left
@@ -102,8 +105,8 @@ local function build(playerGui: Instance)
 	local panel = Instance.new("Frame")
 	panel.Name = "Panel"
 	panel.AnchorPoint = Vector2.new(0.5, 0)
-	panel.Position = UDim2.fromScale(0.5, 0.08)
-	panel.Size = UDim2.fromOffset(560, 200)
+	panel.Position = UDim2.fromScale(0.5, 0.04)
+	panel.Size = UDim2.fromOffset(560, HEADER_HEIGHT + COLUMN_HEIGHT + 10)
 	panel.BackgroundColor3 = PANEL
 	panel.BackgroundTransparency = 0.08
 	local c = Instance.new("UICorner")
@@ -122,8 +125,8 @@ local function build(playerGui: Instance)
 		local column = Instance.new("Frame")
 		column.Name = team.Name
 		column.BackgroundTransparency = 1
-		column.Position = UDim2.fromOffset(16 + (index - 1) * 272, 64)
-		column.Size = UDim2.fromOffset(256, 128)
+		column.Position = UDim2.fromOffset(16 + (index - 1) * 272, HEADER_HEIGHT)
+		column.Size = UDim2.fromOffset(256, COLUMN_HEIGHT)
 		local heading = label(column, string.upper(team.Name), UDim2.new(1, -96, 0, 18), UDim2.fromOffset(0, 0), FONT)
 		heading.TextXAlignment = Enum.TextXAlignment.Left
 		heading.TextColor3 = team.Color.Color

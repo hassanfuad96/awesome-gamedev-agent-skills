@@ -1,0 +1,39 @@
+-- Checks that the config files agree with each other.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GameConfig = require(Shared.Config.GameConfig)
+local MatchmakingConfig = require(Shared.Config.MatchmakingConfig)
+
+return function(t)
+	t.test("there is a formation slot for every player on a team", function()
+		t.truthy(#GameConfig.Formation >= GameConfig.TeamSize, "add Formation slots or lower TeamSize")
+	end)
+
+	t.test("formation slots are inside their own half", function()
+		for index, slot in GameConfig.Formation do
+			t.truthy(slot.Depth > 0 and slot.Depth < 1, `slot {index} Depth`)
+			t.truthy(math.abs(slot.Lateral) < 1, `slot {index} Lateral`)
+		end
+	end)
+
+	t.test("at kickoff everyone but the kicker is outside the centre circle", function()
+		local pitch = GameConfig.Pitch
+		for index, slot in GameConfig.Formation do
+			local x = slot.Depth * pitch.Length / 2
+			local z = slot.Lateral * pitch.Width / 2
+			t.truthy(math.sqrt(x * x + z * z) >= pitch.CenterCircleRadius, `slot {index} is inside the circle`)
+		end
+	end)
+
+	t.test("the penalty box fits on the pitch and around the goal", function()
+		local pitch = GameConfig.Pitch
+		t.truthy(pitch.PenaltyWidth > pitch.GoalWidth)
+		t.truthy(pitch.PenaltyWidth < pitch.Width)
+		t.truthy(pitch.PenaltyDepth < pitch.Length / 2)
+	end)
+
+	t.test("a full match is two full teams", function()
+		t.equal(MatchmakingConfig.FullSize, GameConfig.TeamSize * 2)
+	end)
+end

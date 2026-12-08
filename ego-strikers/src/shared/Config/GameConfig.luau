@@ -28,7 +28,8 @@ local PITCH_SIZE = "Full"
 local size = PITCH_SIZES[PITCH_SIZE]
 
 local GameConfig = {
-	TeamSize = 5,
+	-- Players per team. Needs at least this many Formation slots below.
+	TeamSize = 11,
 
 	-- Players needed before a match starts. 1 lets a single tester play in Studio;
 	-- raise to 2+ (or 10 for full 5v5) for real sessions.
@@ -67,12 +68,23 @@ local GameConfig = {
 	-- Depth: 0 = halfway line, 1 = the team's own goal line.
 	-- Lateral: -1 = left touchline, 1 = right, seen from the team's attacking direction.
 	-- KickoffDepth is in studs: the striker of the team kicking off stands on the centre spot.
+	--
+	-- A 4-4-2. Slots are filled in this order as players join, so the order is chosen to keep
+	-- a small match sensible: attack, midfield and defence fill up evenly, and the goalkeeper
+	-- slot is last (nobody is stuck in goal in a 3 v 3). There are no goalkeeper rules yet;
+	-- the keeper is an outfield player who starts on the goal line.
 	Formation = freezeList({
 		{ Role = "Striker", Depth = 0.2, Lateral = 0, KickoffDepth = 3.5 },
-		{ Role = "Left Wing", Depth = 0.29, Lateral = -0.52 },
-		{ Role = "Right Wing", Depth = 0.29, Lateral = 0.52 },
-		{ Role = "Midfielder", Depth = 0.49, Lateral = 0 },
-		{ Role = "Defender", Depth = 0.77, Lateral = 0 },
+		{ Role = "Centre Midfielder", Depth = 0.45, Lateral = -0.22 },
+		{ Role = "Left Midfielder", Depth = 0.45, Lateral = -0.7 },
+		{ Role = "Right Midfielder", Depth = 0.45, Lateral = 0.7 },
+		{ Role = "Centre Back", Depth = 0.78, Lateral = -0.22 },
+		{ Role = "Striker", Depth = 0.24, Lateral = 0.3 },
+		{ Role = "Centre Midfielder", Depth = 0.45, Lateral = 0.22 },
+		{ Role = "Left Back", Depth = 0.72, Lateral = -0.7 },
+		{ Role = "Right Back", Depth = 0.72, Lateral = 0.7 },
+		{ Role = "Centre Back", Depth = 0.78, Lateral = 0.22 },
+		{ Role = "Goalkeeper", Depth = 0.97, Lateral = 0 },
 	}),
 }
 

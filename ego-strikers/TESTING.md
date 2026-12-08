@@ -119,7 +119,7 @@ Budgets:
 Checks:
 
 - [ ] With the most players you can start, "Server step" stays under 1 ms. The game logic is
-      a few loops over at most 10 players, so more than that means a bug, not load.
+      a few loops over at most 22 players, so more than that means a bug, not load.
 - [ ] Open the **MicroProfiler** (Ctrl+F6 for the client; the server's is in the Developer
       Console under **MicroProfiler**). Each service step is labelled by name (`BallService`,
       `MovementGuardService` and so on).
@@ -161,7 +161,7 @@ servers and teleports only exist in a published experience. You need the place p
 at least **two accounts on two devices** (or two Roblox clients). `Matchmaker.spec` covers the
 grouping rules; everything else here is manual.
 
-Set the place's maximum players to 10 first. To see server logs, open the Developer Console
+Set the place's maximum players to 22 first. To see server logs, open the Developer Console
 (F9, or `/console` in chat) as the experience owner and switch to **Server**.
 
 - [ ] Join normally: the scoreboard reads PRACTICE and the FIND MATCH button is shown. Scoring
@@ -180,7 +180,7 @@ Set the place's maximum players to 10 first. To see server logs, open the Develo
 - [ ] The rejoined player is paid once at full time, not twice.
 - [ ] Abandon: leave a match, press ABANDON in the lobby, then FIND MATCH works again.
 - [ ] Both players leave a match: after it would have ended, neither is offered a rejoin.
-- [ ] With 10 accounts, or `MatchmakingConfig.FullSize` lowered to 2 for the test: a full queue
+- [ ] With 22 accounts, or `MatchmakingConfig.FullSize` lowered to 2 for the test: a full queue
       makes a match within one tick (about 4 seconds), not after 30.
 - [ ] Server log: no repeating `[Matchmaking]` warnings. One-off warnings mean a MemoryStore or
       teleport call failed and was retried.
@@ -191,8 +191,8 @@ players really are in the Lobby role (the scoreboard reads PRACTICE).
 
 ## 8. Before a public test
 
-- [ ] `MatchmakingConfig.Enabled` is true and `FullSize` is back to 10 if you lowered it.
-- [ ] The place's maximum players is 10.
+- [ ] `MatchmakingConfig.Enabled` is true and `FullSize` is back to `GameConfig.TeamSize * 2` if you changed it.
+- [ ] The place's maximum players is 22.
 - [ ] `GameConfig.MinPlayersToStart` set for private servers (2 or more); it only applies to
       Standalone servers.
 - [ ] `ProgressionConfig.Rewards.MinPlayersForRewards` is 2 or more.
