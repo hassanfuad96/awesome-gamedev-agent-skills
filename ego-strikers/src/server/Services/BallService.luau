@@ -49,7 +49,8 @@ local TOUCH_HISTORY_SIZE = 8
 
 local BallService = {}
 
-export type Touch = { player: Player?, teamName: string?, time: number }
+-- botName is set (and player is nil) when a bot touched the ball.
+export type Touch = { player: Player?, teamName: string?, time: number, botName: string? }
 
 local services
 local ball: Part
@@ -108,8 +109,8 @@ local function teamName(player: Player): string?
 	return if player.Team then player.Team.Name else nil
 end
 
-local function pushTouch(player: Player?, team: string?)
-	table.insert(touchHistory, { player = player, teamName = team, time = now() })
+local function pushTouch(player: Player?, team: string?, botName: string?)
+	table.insert(touchHistory, { player = player, teamName = team, time = now(), botName = botName })
 	if #touchHistory > TOUCH_HISTORY_SIZE then
 		table.remove(touchHistory, 1)
 	end
@@ -619,7 +620,7 @@ local function botGain(bot: BotKeeper)
 	align.Position = ball.Position
 	align.Enabled = true
 	ball.AssemblyLinearVelocity = Vector3.zero
-	pushTouch(nil, bot.teamName)
+	pushTouch(nil, bot.teamName, bot.model.Name)
 end
 
 -- An AI goalkeeper reached the ball: parry it or hold it.
@@ -650,7 +651,7 @@ local function botSave(bot: BotKeeper, speed: number, kickRecord: KickRecord?, r
 	ball:SetAttribute("ShotStyle", "")
 	table.clear(challengers)
 	table.clear(beaten)
-	pushTouch(nil, bot.teamName)
+	pushTouch(nil, bot.teamName, bot.model.Name)
 	setCarrier(nil)
 	botHolder = bot
 	ball:SetAttribute("CarrierBot", bot.model.Name)
@@ -1015,7 +1016,7 @@ function BallService.BotTackle(bot: BotKeeper): boolean
 		release()
 		local toward = BallMath.flatUnit(bot.root.Position - ball.Position) or Vector3.zAxis
 		ball.AssemblyLinearVelocity = toward * TACKLE.PopSpeed + Vector3.new(0, TACKLE.PopLoft, 0)
-		pushTouch(nil, bot.teamName)
+		pushTouch(nil, bot.teamName, bot.model.Name)
 		lastKick = nil
 	else
 		bot.stunnedUntil = t + TACKLE.WhiffRecoverySeconds

@@ -700,8 +700,8 @@ facing check, kick immunity and stumble. You can pass to bot teammates, tackle b
 tackled by them. They do not sprint (they run at 19 to 23 studs/s against a player's 18 walk
 and 26 sprint), have no abilities and no EGO.
 
-Bots earn and are credited with nothing. A bot's goal counts on the scoreboard with no
-scorer; your pass to a bot counts as a completed pass, and your tackle on a bot as a tackle.
+Bots earn and are credited with nothing. A bot's goal counts on the scoreboard and names
+the bot, but nobody gets the goal or an assist; your pass to a bot counts as a completed pass, and your tackle on a bot as a tackle.
 
 `BotService` moves the bots and decides; the maths is in `src/shared/Util/BotBrain.luau`
 and `KeeperBrain.luau` (both unit tested); `BallService` applies the rules through
@@ -723,6 +723,11 @@ The server asks Roblox for the rig once at start-up and clones it for every bot.
 | Idle and run | Roblox's standard R15 animations, played by the server and matched to the bot's speed. The ids are in `AnimationConfig.Bots`; swap in your own if you like. |
 | Kick, power kick, pass, tackle, stumble, dive | The same procedural poses players use, played on each client. The server's action events carry the bot's model name. |
 | Holding the ball (keeper) | The arms-out hold pose, as for a human keeper. |
+| Goal celebration | A bot that scores celebrates at once (arms up, hopping), and the other bots on its team join in within 0.6 s. Bots also celebrate a player teammate's goal. Nobody celebrates an own goal. Set `AnimationConfig.Bots.TeamCelebrationSpreadSeconds = 0` for the scorer only. |
+
+All bots stand still while a goal is celebrated, as they do for the kickoff countdown. A
+bot's goal shows its label ("BOT 7") on the goal banner and in the feed; it still earns
+nothing.
 
 The possession ring is drawn under a bot that has the ball. Bot models live in
 `Workspace.Bots`, named `Bot_<Team>_<slot>`, and the ball's `CarrierBot` attribute names the
@@ -733,7 +738,7 @@ fall back to plain block figures with no animation; everything else works the sa
 
 Known limits:
 
-- Bots have no faces, hair or clothing textures, and do not celebrate goals.
+- Bots have no faces, hair or clothing textures.
 - A match against bots pays the normal XP and coins, and one player is enough to start a
   match (`MinPlayersToStart = 1`). Before a public release, decide whether bot matches
   should pay less.
@@ -753,7 +758,8 @@ Known limits:
 - [ ] Tackle a bot (R): the ball pops loose and the bot stumbles. The feed says you won the ball from a bot.
 - [ ] Carry the ball at a bot: it tackles you, and sometimes misses.
 - [ ] Pass (E) towards a bot teammate: it collects the ball; you get pass credit.
-- [ ] A bot scores: the score changes and the goal banner shows no scorer.
+- [ ] A bot scores: the score changes, the banner names it ("BOT 7"), it celebrates and its bot teammates join in. The other team's bots stand still.
+- [ ] You score: your bot teammates celebrate.
 - [ ] Two players: the second player takes a bot's place on the other team within a second.
 - [ ] Stats overlay (K): note the server step with 21 bots.
 
@@ -793,7 +799,7 @@ ones to try in playtests:
 
 - **Goalkeeper follow-ups:** a way to choose who plays in goal, penalties, goal kicks and
   corners.
-- **Bot follow-ups:** kits and faces (shirt textures, hair), goal celebrations, sprinting and
+- **Bot follow-ups:** kits and faces (shirt textures, hair), sprinting and
   abilities, difficulty levels, off-the-ball runs, and reduced rewards for matches against bots.
 - **Phase 2 follow-ups:** parties, skill-based matching, region preference, a penalty for
   abandoning, and restoring the EGO meter on rejoin.

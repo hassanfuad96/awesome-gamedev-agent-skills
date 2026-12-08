@@ -30,6 +30,7 @@ local AnimationController = {}
 type Pose = { [string]: CFrame }
 type Active = { name: string, startedAt: number, seconds: number }
 
+local rng = Random.new()
 local active: { [Model]: Active } = {}
 -- motors[character][jointName] = Motor6D (weak keys: characters are dropped when destroyed)
 local motors: { [Model]: { [string]: Motor6D } } = setmetatable({}, { __mode = "k" }) :: any
@@ -308,8 +309,25 @@ function AnimationController.Start(_ctx)
 		end
 	end)
 	MatchRemote.OnClientEvent:Connect(function(kind: string, data: any)
-		if kind == "Goal" and type(data) == "table" and type(data.scorerUserId) == "number" then
+		if kind ~= "Goal" or type(data) ~= "table" then
+			return
+		end
+		if type(data.scorerUserId) == "number" then
 			AnimationController.Play(Players:GetPlayerByUserId(data.scorerUserId), "Celebrate")
+		end
+		-- Bots: the scorer celebrates at once, and its bot teammates join in a moment later.
+		local scorerBot = botCharacter(data.scorerBot)
+		AnimationController.PlayOn(scorerBot, "Celebrate")
+		local spread = AnimationConfig.Bots.TeamCelebrationSpreadSeconds
+		local folder = Workspace:FindFirstChild("Bots")
+		if folder and spread > 0 and not data.practice and not data.ownGoalBy then
+			for _, model in folder:GetChildren() do
+				if model ~= scorerBot and model:IsA("Model") and model:GetAttribute("Team") == data.scoringTeam then
+					task.delay(rng:NextNumber(0.1, spread), function()
+						AnimationController.PlayOn(model, "Celebrate")
+					end)
+				end
+			end
 		end
 	end)
 end

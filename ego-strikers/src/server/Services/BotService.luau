@@ -220,6 +220,7 @@ local function buildCharacter(
 	setUpHumanoid(humanoid)
 	nameTag(head, teamColor, labelText)
 
+	model:SetAttribute("Label", labelText)
 	model:SetAttribute("Bot", true)
 	model:SetAttribute("Goalkeeper", keeper)
 	model:SetAttribute("Team", teamName)
@@ -278,6 +279,7 @@ local function buildBlockFigure(modelName: string, teamName: string, teamColor: 
 	humanoid.Parent = model
 	nameTag(head, teamColor, labelText)
 
+	model:SetAttribute("Label", labelText)
 	model:SetAttribute("Bot", true)
 	model:SetAttribute("Goalkeeper", keeper)
 	model:SetAttribute("Team", teamName)
@@ -440,6 +442,11 @@ local function everyoneElse(bot: Bot)
 	return teammates, opponents
 end
 
+-- Bots stand still for the kickoff countdown and while a goal is celebrated.
+local function standingStill(): boolean
+	return services.MatchService.IsMovementFrozen() or services.MatchService.GetPhase() == "GoalScored"
+end
+
 local function moveTowards(bot: Bot, target: Vector3, speed: number)
 	local offset = BallMath.flat(target - bot.root.Position)
 	local distance = offset.Magnitude
@@ -528,7 +535,7 @@ local function thinkKeeper(bot: Bot)
 		end
 	end
 
-	if services.MatchService.IsMovementFrozen() then
+	if standingStill() then
 		bot.humanoid:Move(Vector3.zero)
 		return
 	end
@@ -613,7 +620,7 @@ end
 
 local function thinkOutfield(bot: Bot, t: number, pressers: { [Bot]: boolean })
 	local ballService = services.BallService
-	if t < bot.stunnedUntil or services.MatchService.IsMovementFrozen() then
+	if t < bot.stunnedUntil or standingStill() then
 		bot.humanoid:Move(Vector3.zero)
 		return
 	end
@@ -760,6 +767,13 @@ function BotService.PlaceAll()
 		bot.threatSince = nil
 		bot.throwAt = nil
 	end
+end
+
+-- The name shown for a bot ("BOT 7", "GK BOT"), from its model name.
+function BotService.GetLabel(modelName: string): string
+	local model = folder and folder:FindFirstChild(modelName)
+	local label = model and model:GetAttribute("Label")
+	return if type(label) == "string" then label else "Bot"
 end
 
 -- Every bot on the pitch, keyed by "Team:slot".

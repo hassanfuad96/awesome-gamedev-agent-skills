@@ -318,6 +318,9 @@ end
 -- Called by ScoringService. The ball is already dead, so this runs once per goal.
 function MatchService.OnGoal(info)
 	local scorerName = if info.scorer then info.scorer.DisplayName else nil
+	if not scorerName and info.scorerBot then
+		scorerName = services.BotService.GetLabel(info.scorerBot) -- shown, never rewarded
+	end
 	local assistName = if info.assist then info.assist.DisplayName else nil
 	local ownGoalName = if info.ownGoalBy then info.ownGoalBy.DisplayName else nil
 
@@ -327,6 +330,7 @@ function MatchService.OnGoal(info)
 			scoringTeam = info.scoringTeam,
 			scorer = scorerName,
 			scorerUserId = if info.scorer then info.scorer.UserId else nil,
+			scorerBot = info.scorerBot,
 			assist = assistName,
 			ownGoalBy = ownGoalName,
 			practice = true,
@@ -362,6 +366,7 @@ function MatchService.OnGoal(info)
 		scoringTeam = info.scoringTeam,
 		scorer = scorerName,
 		scorerUserId = if info.scorer then info.scorer.UserId else nil,
+		scorerBot = info.scorerBot,
 		assist = assistName,
 		ownGoalBy = ownGoalName,
 		practice = false,

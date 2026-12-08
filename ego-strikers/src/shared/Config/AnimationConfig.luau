@@ -29,6 +29,9 @@ local AnimationConfig = {
 		Run = "rbxassetid://507767714",
 		RunAnimationSpeed = 16, -- the studs per second the run animation was made for
 		MovingSpeed = 1.5, -- slower than this counts as standing
+		-- When their team scores, every bot on it celebrates, each starting after a random
+		-- delay up to this many seconds (the scorer starts at once). 0 = only the scorer.
+		TeamCelebrationSpreadSeconds = 0.6,
 	}),
 	-- A kick with at least this power (0..1) uses PowerKick.
 	PowerKickThreshold = 0.8,

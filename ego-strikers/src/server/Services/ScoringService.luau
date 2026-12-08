@@ -89,8 +89,13 @@ function ScoringService.Step(_dt: number)
 			ballService.MarkDead()
 			local scoringTeam = otherTeam(team.Name)
 			local now = Workspace:GetServerTimeNow()
-			local scorer, assist, ownGoalBy = ScoringService.ResolveCredit(ballService.GetTouchHistory(), scoringTeam, now)
+			local touches = ballService.GetTouchHistory()
+			local scorer, assist, ownGoalBy = ScoringService.ResolveCredit(touches, scoringTeam, now)
+			-- A bot's goal has no credited scorer, but clients still show who it was.
+			local last = touches[#touches]
+			local scorerBot = if last and not last.player and last.teamName == scoringTeam then last.botName else nil
 			services.MatchService.OnGoal({
+				scorerBot = scorerBot,
 				scoringTeam = scoringTeam,
 				concedingTeam = team.Name,
 				scorer = scorer,
