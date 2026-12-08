@@ -31,7 +31,7 @@ Rojo syncs it into Studio.
 
 | Area | Done in this sprint |
 |---|---|
-| Arena | A very large square pitch by default (1500 × 1500 studs); see [Pitch size](#pitch-size). It has markings, rebound walls, invisible ball barriers and two goals with nets. Built at startup by `StadiumService`. |
+| Arena | A pitch a little larger than a real one by default (400 × 260 studs, about 112 × 73 m); see [Pitch size](#pitch-size). It has markings, rebound walls, invisible ball barriers and two goals with nets. Built at startup by `StadiumService`. |
 | Ball | A server-owned physics ball with three states: free (rolls with drag), held (dribbling) and dead (after a goal). One owner at a time. |
 | Dribbling | The ball stays in front of the carrier's feet and runs further ahead at speed. The carrier sees a local copy of the ball, so dribbling has no lag. |
 | Passing | Aim with the camera. The server picks the teammate inside a 45° cone and leads the pass to where they are running. With no teammate in the cone, the ball goes along the aim. |
@@ -447,7 +447,7 @@ includes `scorerUserId`. Sound, animation and VFX controllers each listen for th
       white ring. Your own goal is on its left whichever team you are on. N hides it.
 - [ ] On a phone the radar is top-right and covers no button.
 - [ ] A diamond in your team colour floats over your character and returns after a respawn.
-- [ ] The pitch is square, 1500 × 1500 studs: a sprint from goal to goal takes about a minute.
+- [ ] The pitch is 400 × 260 studs: a sprint from goal to goal takes about 13 seconds.
 - [ ] Shooting plays a kick animation, a kick sound and sparks at the ball. A full-power shot
       plays the bigger animation, a louder sound, dust and a small camera shake.
 - [ ] The kicking leg swings forward, not backward, and arms and torso do not twist oddly.
@@ -721,7 +721,7 @@ tackled by them.
 
 ### Bot sprinting and abilities
 
-**Sprinting.** Outfield bots move at the players' speeds (18 walking, 26 sprinting, 8% slower
+**Sprinting.** Outfield bots move at the players' speeds (21 walking, 30 sprinting, 8% slower
 with the ball) and have the same stamina: 100, draining 22 a second while sprinting and
 refilling after a short rest. They sprint to chase a loose ball, press, dribble, and get back
 when badly out of position, and they walk the rest of the time. A bot that runs out walks
@@ -798,7 +798,7 @@ bot tuning; `Normal` overrides nothing, so it is exactly the numbers in `Bots` a
 | Shot: range / wildness | 50 / 1.0 | 62 / 0.7 | 68 / 0.4 | 72 / 0.15 |
 | Uses a ready ability | 20% | 55% | 80% | 100% |
 | EGO and Awakening | off | on | on, sooner | on, soonest |
-| Keeper: reaction / speed | 0.4 s / 20 | 0.22 s / 24 | 0.14 s / 26 | 0.07 s / 26 |
+| Keeper: reaction / speed | 0.4 s / 23 | 0.22 s / 28 | 0.14 s / 30 | 0.07 s / 30 |
 
 Difficulty changes how well bots decide and how often they make mistakes. It never gives
 them more than a player has: no level raises speed above a player's, or reach, shot power,
@@ -947,30 +947,26 @@ Known limits:
 
 ## Pitch size
 
-One line in `src/shared/Config/GameConfig.luau` sets the pitch: `local PITCH_SIZE = "Mega"`.
+One line in `src/shared/Config/GameConfig.luau` sets the pitch: `local PITCH_SIZE = "Match"`.
 Walls, goals, markings, spawn positions, goal detection, movement bounds and the radar all
 follow it.
 
 | Preset | Studs | Real size | Goal (studs) | Notes |
 |---|---|---|---|---|
-| `Mega` (default) | 1500 × 1500 | 420 × 420 m | 40 × 12 | An enormous square field. See below. |
-| `Grand` | 520 × 336 | 146 × 94 m | 30 × 10 | Larger than a real pitch. |
+| `Match` (default) | 400 × 260 | 112 × 73 m | 28 × 10 | A touch larger than a real pitch, for 11 a side. |
 | `Full` | 375 × 243 | 105 × 68 m | 26 × 9 | A real football pitch. |
+| `Grand` | 520 × 336 | 146 × 94 m | 30 × 10 | Larger than a real pitch. |
+| `Mega` | 1500 × 1500 | 420 × 420 m | 40 × 12 | An enormous square field. Needs much faster movement and longer matches. |
 | `SevenASide` | 214 × 143 | 60 × 40 m | 24 × 9 | Fits 5 to 7 a side. |
 | `Futsal` | 140 × 84 | 39 × 23.5 m | 24 × 9 | The original arena. |
 | `Square` | 100 × 100 | 28 × 28 m | 24 × 9 | A small square arena for 3 to 5 a side. |
 
-The scale is 1 stud ≈ 0.28 m. At sprint speed (26 studs/s) crossing the `Mega` pitch takes
-about 58 seconds, and stamina runs out long before that. Movement speed, stamina, the
-5-minute match length and shot speed (128 studs/s) are unchanged, so expect few goals and a
-lot of running. Kickoff positions are fractions of the pitch, so teammates start 150 or more
-studs apart. Bot pressing, tackling and shooting distances are fixed in studs and were not
-retuned.
+The scale is 1 stud ≈ 0.28 m. Players jog at 21 studs/s and sprint at 30, so crossing the
+`Match` pitch takes about 13 seconds at a sprint.
 
-Passing was raised for `Mega`: `Pass.MaxSpeed` 120, `Pass.MaxRange` 220,
-`Ball.GroundDragPerSecond` 0.6, `Bots.PassRange` 200, `GoalkeeperBot.ThrowRange` 260. For
-the small presets use 82, 90, 0.9, 85 and 150; for `Grand` or `Full` try 100, 130, 0.72,
-120 and 200.
+Passing is tuned for `Match`, `Full` and `Grand`: `Pass.MaxSpeed` 100, `Pass.MaxRange` 130,
+`Ball.GroundDragPerSecond` 0.72, `Bots.PassRange` 120, `GoalkeeperBot.ThrowRange` 200. For
+the small presets use 82, 90, 0.9, 85 and 150.
 
 ## Tuning
 

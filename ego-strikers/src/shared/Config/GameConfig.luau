@@ -13,6 +13,9 @@ end
 -- Length is along X, Width along Z. PenaltyDepth / PenaltyWidth are the painted box only
 -- (there are no penalty rules yet).
 local PITCH_SIZES = {
+	-- 400 x 260 studs (112 x 73 m): a touch larger than a real pitch, with a slightly
+	-- oversized goal so long shots have a fair chance. The 11-a-side default.
+	Match = { Length = 400, Width = 260, GoalWidth = 28, GoalHeight = 10, CenterCircleRadius = 35, PenaltyDepth = 62, PenaltyWidth = 152 },
 	-- 1500 x 1500 studs (about 420 x 420 m): an enormous square field, four times the
 	-- length of a real pitch. A sprint from goal to goal takes close to a minute.
 	Mega = { Length = 1500, Width = 1500, GoalWidth = 40, GoalHeight = 12, CenterCircleRadius = 90, PenaltyDepth = 160, PenaltyWidth = 500 },
@@ -32,7 +35,7 @@ local PITCH_SIZES = {
 
 -- Change this one line to change the pitch. Everything else (walls, goals, markings, spawn
 -- positions, goal detection, movement bounds) follows from it.
-local PITCH_SIZE = "Mega"
+local PITCH_SIZE = "Match"
 
 local size = PITCH_SIZES[PITCH_SIZE]
 

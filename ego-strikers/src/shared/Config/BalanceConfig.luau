@@ -3,8 +3,8 @@
 
 local BalanceConfig = {
 	Movement = table.freeze({
-		WalkSpeed = 18,
-		SprintSpeed = 26,
+		WalkSpeed = 21,
+		SprintSpeed = 30,
 		CarrySpeedMultiplier = 0.92, -- slightly slower while dribbling
 		RecoverySpeedMultiplier = 0.45, -- after a missed tackle or being tackled
 	}),
@@ -19,10 +19,10 @@ local BalanceConfig = {
 
 	Ball = table.freeze({
 		Diameter = 2.2,
-		Density = 0.35,
-		Friction = 0.35,
-		Elasticity = 0.55,
-		GroundDragPerSecond = 0.6, -- exponential decay of rolling speed (lower = rolls further)
+		Density = 0.5,
+		Friction = 0.4,
+		Elasticity = 0.65,
+		GroundDragPerSecond = 0.72, -- exponential decay of rolling speed (lower = rolls further)
 		AirDragPerSecond = 0.12,
 		StopSpeed = 0.8,
 
@@ -62,11 +62,11 @@ local BalanceConfig = {
 
 	Pass = table.freeze({
 		MinSpeed = 50,
-		MaxSpeed = 120,
+		MaxSpeed = 100,
 		SpeedPerStud = 0.55,
 		Loft = 3,
 		ConeDegrees = 45, -- teammates inside this cone around the aim can be targeted
-		MaxRange = 220,
+		MaxRange = 130,
 		NoTargetSpeed = 58,
 	}),
 
@@ -191,7 +191,7 @@ local BalanceConfig = {
 		ShotSpread = 0.7, -- 0 = always on line, 1 = as wild as a player's worst
 		PressureRadius = 9, -- an opponent this close makes it look for a pass
 		MaxCarrySeconds = 3.5, -- then it passes if anyone is free
-		PassRange = 200,
+		PassRange = 120,
 		PassMinSpace = 8,
 		HumanPassBonus = 12, -- prefers passing to players over other bots
 		ClearSpeed = 70, -- under pressure with nobody free
@@ -235,7 +235,7 @@ local BalanceConfig = {
 				}),
 				Keeper = table.freeze({
 					ReactionSeconds = 0.4,
-					SprintSpeed = 20,
+					SprintSpeed = 23,
 					DiveLeadSeconds = 0.3,
 					CollectSpeed = 22,
 				}),
@@ -258,7 +258,7 @@ local BalanceConfig = {
 				}),
 				Keeper = table.freeze({
 					ReactionSeconds = 0.14,
-					SprintSpeed = 26,
+					SprintSpeed = 30,
 					DiveLeadSeconds = 0.55,
 				}),
 			}),
@@ -282,7 +282,7 @@ local BalanceConfig = {
 				}),
 				Keeper = table.freeze({
 					ReactionSeconds = 0.07,
-					SprintSpeed = 26,
+					SprintSpeed = 30,
 					DiveLeadSeconds = 0.6,
 					CollectSpeed = 40,
 				}),
@@ -296,8 +296,8 @@ local BalanceConfig = {
 	GoalkeeperBot = table.freeze({
 		Enabled = true,
 		FillEmptyTeams = true, -- also guard the goal of a team with no players (solo practice)
-		WalkSpeed = 16,
-		SprintSpeed = 24, -- a little slower than a sprinting player (26)
+		WalkSpeed = 19,
+		SprintSpeed = 28, -- a little slower than a sprinting player (30)
 		ReactionSeconds = 0.22, -- delay before reacting to a shot
 		-- Positioning: studs off the goal line, on the line between goal and ball.
 		RestOut = 8,
@@ -317,7 +317,7 @@ local BalanceConfig = {
 		-- Distribution.
 		HoldMinSeconds = 1.2,
 		HoldMaxSeconds = 2.4,
-		ThrowRange = 260,
+		ThrowRange = 200,
 		ThrowMinSpace = 12, -- only throw to a teammate with this much room
 		ClearSpeed = 95, -- nobody free: kick it long
 		ClearLoft = 34,
