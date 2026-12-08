@@ -21,6 +21,15 @@ local AnimationConfig = {
 		Awaken = action(1.1),
 		Dive = action(0.7),
 	}),
+	-- Bots are not players, so the server plays their idle and run animations itself. These
+	-- are Roblox's standard R15 animations, which play in any experience. Replace them with
+	-- your own ids if you like; an empty id means no animation.
+	Bots = table.freeze({
+		Idle = "rbxassetid://507766388",
+		Run = "rbxassetid://507767714",
+		RunAnimationSpeed = 16, -- the studs per second the run animation was made for
+		MovingSpeed = 1.5, -- slower than this counts as standing
+	}),
 	-- A kick with at least this power (0..1) uses PowerKick.
 	PowerKickThreshold = 0.8,
 	-- Share of the action spent blending in and out of the running animation.

@@ -131,6 +131,7 @@ local function createBall(): Part
 	part:SetAttribute("CarrierUserId", 0)
 	part:SetAttribute("ShotStyle", "")
 	part:SetAttribute("HandHeld", false)
+	part:SetAttribute("CarrierBot", "") -- the model name of a bot that has the ball
 
 	local attachment = Instance.new("Attachment")
 	attachment.Name = "HoldAttachment"
@@ -199,6 +200,7 @@ local function setCarrier(player: Player?)
 	carrier = player
 	setHandHeld(false)
 	ball:SetAttribute("CarrierUserId", if player then player.UserId else 0)
+	ball:SetAttribute("CarrierBot", "")
 end
 
 -- True if this player is a goalkeeper standing in their own penalty area.
@@ -443,7 +445,11 @@ local function onTackle(player: Player)
 			recordTouch(player)
 			services.GameEventService.Report(player, "Tackle")
 			lastKick = nil
-			BallRemote:FireAllClients("Action", "Tackle", player.UserId, { success = true, victimBot = true })
+			BallRemote:FireAllClients("Action", "Tackle", player.UserId, {
+				success = true,
+				victimBot = true,
+				victimBotName = botVictim.model.Name,
+			})
 			return
 		end
 	end
@@ -608,6 +614,7 @@ local function botGain(bot: BotKeeper)
 	table.clear(beaten)
 	setCarrier(nil)
 	botHolder = bot
+	ball:SetAttribute("CarrierBot", bot.model.Name)
 	ball.CanCollide = false
 	align.Position = ball.Position
 	align.Enabled = true
@@ -630,7 +637,12 @@ local function botSave(bot: BotKeeper, speed: number, kickRecord: KickRecord?, r
 	if speed > KEEPER.CatchMaxSpeed then
 		parryAway(bot.side, speed)
 		bot.noCatchUntil = now() + KEEPER.ParryNoCatchSeconds
-		BallRemote:FireAllClients("Action", "Save", 0, { parry = true, bot = true, team = bot.teamName })
+		BallRemote:FireAllClients("Action", "Save", 0, {
+			parry = true,
+			bot = true,
+			team = bot.teamName,
+			botName = bot.model.Name,
+		})
 		return
 	end
 	lastKick = nil
@@ -641,13 +653,19 @@ local function botSave(bot: BotKeeper, speed: number, kickRecord: KickRecord?, r
 	pushTouch(nil, bot.teamName)
 	setCarrier(nil)
 	botHolder = bot
+	ball:SetAttribute("CarrierBot", bot.model.Name)
 	setHandHeld(true)
 	ball.CanCollide = false
 	align.Position = ball.Position
 	align.Enabled = true
 	ball.AssemblyLinearVelocity = Vector3.zero
 	if facedShot then
-		BallRemote:FireAllClients("Action", "Save", 0, { parry = false, bot = true, team = bot.teamName })
+		BallRemote:FireAllClients("Action", "Save", 0, {
+			parry = false,
+			bot = true,
+			team = bot.teamName,
+			botName = bot.model.Name,
+		})
 	end
 end
 
@@ -949,6 +967,7 @@ function BallService.BotKick(bot: BotKeeper, velocity: Vector3, kind: string): b
 	ball:SetAttribute("ShotStyle", "")
 	lastKick = { player = nil, teamName = bot.teamName, kind = kind, time = now(), onTargetAwarded = false }
 	BallRemote:FireAllClients("Action", "Kick", 0, {
+		botName = bot.model.Name,
 		kind = kind,
 		power = math.clamp(velocity.Magnitude / SHOT.MaxSpeed, 0, 1),
 	})
@@ -982,12 +1001,14 @@ function BallService.BotTackle(bot: BotKeeper): boolean
 		success = false
 	end
 	local tackledUserId = nil
+	local tackledBotName = nil
 	if success then
 		if victim then
 			tackledUserId = victim.UserId
 			noPickupUntil[victim] = t + TACKLE.VictimNoPickupSeconds
 			services.PlayerService.ApplyRecovery(victim, TACKLE.VictimStumbleSeconds)
 		elseif botVictim then
+			tackledBotName = botVictim.model.Name
 			botVictim.noCatchUntil = t + TACKLE.VictimNoPickupSeconds
 			botVictim.stunnedUntil = t + TACKLE.VictimStumbleSeconds
 		end
@@ -1003,7 +1024,9 @@ function BallService.BotTackle(bot: BotKeeper): boolean
 		success = success,
 		victim = tackledUserId,
 		bot = true,
+		botName = bot.model.Name,
 		victimBot = success and tackledUserId == nil,
+		victimBotName = tackledBotName,
 	})
 	return success
 end

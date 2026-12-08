@@ -206,9 +206,20 @@ local function playAsset(character: Model, name: string, assetId: string): boole
 	return true
 end
 
+-- A bot's character, from the model name the server sends with its actions.
+local function botCharacter(name: any): Model?
+	local folder = Workspace:FindFirstChild("Bots")
+	local model = if folder and type(name) == "string" and name ~= "" then folder:FindFirstChild(name) else nil
+	return if model and model:IsA("Model") then model else nil
+end
+
 -- Play an action on a player's character. Safe to call for anyone, any time.
 function AnimationController.Play(player: Player?, name: string)
-	local character = player and player.Character
+	AnimationController.PlayOn(player and player.Character, name)
+end
+
+-- Play an action on any R15 character (a player's or a bot's).
+function AnimationController.PlayOn(character: Model?, name: string)
 	local config = AnimationConfig.Actions[name]
 	if not character or not config then
 		return
@@ -228,7 +239,7 @@ local function holdingKeeper(): Model?
 		return nil
 	end
 	local player = Players:GetPlayerByUserId(ball:GetAttribute("CarrierUserId") or 0)
-	return player and player.Character
+	return if player then player.Character else botCharacter(ball:GetAttribute("CarrierBot"))
 end
 
 local function step()
@@ -266,22 +277,28 @@ function AnimationController.Start(_ctx)
 		if kind ~= "Action" or type(userId) ~= "number" or type(data) ~= "table" then
 			return
 		end
+		-- The actor is a player (userId) or a bot (userId 0 and a model name).
 		local player = Players:GetPlayerByUserId(userId)
+		local character = if player then player.Character else botCharacter(data.botName)
 		if action == "Kick" then
 			local power = if type(data.power) == "number" then data.power else 0.5
 			if data.kind == "Pass" then
-				AnimationController.Play(player, "Pass")
+				AnimationController.PlayOn(character, "Pass")
 			elseif power >= AnimationConfig.PowerKickThreshold then
-				AnimationController.Play(player, "PowerKick")
+				AnimationController.PlayOn(character, "PowerKick")
 			else
-				AnimationController.Play(player, "Kick")
+				AnimationController.PlayOn(character, "Kick")
 			end
 		elseif action == "Dive" then
-			AnimationController.Play(player, "Dive")
+			AnimationController.PlayOn(character, "Dive")
+		elseif action == "Save" and data.parry then
+			AnimationController.PlayOn(character, "Dive")
 		elseif action == "Tackle" then
-			AnimationController.Play(player, "Tackle")
+			AnimationController.PlayOn(character, "Tackle")
 			if data.success and type(data.victim) == "number" then
 				AnimationController.Play(Players:GetPlayerByUserId(data.victim), "Stumble")
+			elseif data.success then
+				AnimationController.PlayOn(botCharacter(data.victimBotName), "Stumble")
 			end
 		end
 	end)

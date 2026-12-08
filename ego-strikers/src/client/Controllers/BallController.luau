@@ -8,6 +8,7 @@
 -- drawn at chest height instead of at the feet.
 
 local Players = game:GetService("Players")
+local Teams = game:GetService("Teams")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -173,15 +174,32 @@ local function onRender(dt: number)
 		realBall.LocalTransparencyModifier = 0
 	end
 
-	-- Possession ring under the carrier, in their team colour.
+	-- Possession ring under the carrier (a player or a bot), in their team colour.
 	local root, humanoid = nil, nil
+	local ringColor = Color3.new(1, 1, 1)
 	if carrier then
 		root, humanoid = characterParts(carrier)
+		if carrier.Team then
+			ringColor = carrier.Team.TeamColor.Color
+		end
+	else
+		local botName = realBall:GetAttribute("CarrierBot")
+		local folder = Workspace:FindFirstChild("Bots")
+		local bot = if folder and type(botName) == "string" and botName ~= "" then folder:FindFirstChild(botName) else nil
+		if bot then
+			local botRoot = bot:FindFirstChild("HumanoidRootPart")
+			root = if botRoot and botRoot:IsA("BasePart") then botRoot else nil
+			humanoid = bot:FindFirstChildOfClass("Humanoid")
+			local team = Teams:FindFirstChild(bot:GetAttribute("Team") or "")
+			if team and team:IsA("Team") then
+				ringColor = team.TeamColor.Color
+			end
+		end
 	end
-	if root and humanoid and carrier then
+	if root and humanoid then
 		local feetY = BallMath.groundY(root.CFrame, root.Size, humanoid.HipHeight)
 		ring.CFrame = CFrame.new(root.Position.X, feetY + 0.06, root.Position.Z) * CFrame.Angles(0, 0, math.rad(90))
-		ring.Color = if carrier.Team then carrier.Team.TeamColor.Color else Color3.new(1, 1, 1)
+		ring.Color = ringColor
 		ring.Transparency = 0.55
 	else
 		ring.Transparency = 1

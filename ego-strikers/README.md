@@ -653,7 +653,8 @@ there is no scorer or assist for anything that follows a bot's throw.
 Tuning is in `BalanceConfig.GoalkeeperBot`. To make bots easier to beat, raise
 `ReactionSeconds` or lower `SprintSpeed`; to turn them off, set `Enabled = false`.
 
-The bot is a plain block figure with no animation: a dive is a burst of speed, not a pose.
+The bot keeper is a full character like the other bots (see [Bots](#bots)) and plays the
+dive pose when it dives or parries.
 
 ### AI goalkeeper test checklist
 
@@ -711,9 +712,28 @@ and `KeeperBrain.luau` (both unit tested); `BallService` applies the rules throu
 - `Enabled = false` turns outfield bots off; `GoalkeeperBot.Enabled` does the same for keepers.
 - Difficulty: `TackleChance`, `ShotSpread`, `ChaseSpeed`, `DecisionDelaySeconds`.
 
+### Bot characters and animations
+
+Bots are real R15 characters: Roblox's standard blocky rig, coloured as a kit (team-colour
+shirt, dark shorts, lighter socks; keepers get a yellow-tinted shirt and white gloves).
+The server asks Roblox for the rig once at start-up and clones it for every bot.
+
+| Animation | How |
+|---|---|
+| Idle and run | Roblox's standard R15 animations, played by the server and matched to the bot's speed. The ids are in `AnimationConfig.Bots`; swap in your own if you like. |
+| Kick, power kick, pass, tackle, stumble, dive | The same procedural poses players use, played on each client. The server's action events carry the bot's model name. |
+| Holding the ball (keeper) | The arms-out hold pose, as for a human keeper. |
+
+The possession ring is drawn under a bot that has the ball. Bot models live in
+`Workspace.Bots`, named `Bot_<Team>_<slot>`, and the ball's `CarrierBot` attribute names the
+one in possession.
+
+If the rig cannot be created (for example Studio is offline), a warning is printed and bots
+fall back to plain block figures with no animation; everything else works the same.
+
 Known limits:
 
-- Bots are plain block figures with no animation.
+- Bots have no faces, hair or clothing textures, and do not celebrate goals.
 - A match against bots pays the normal XP and coins, and one player is enough to start a
   match (`MinPlayersToStart = 1`). Before a public release, decide whether bot matches
   should pay less.
@@ -724,6 +744,9 @@ Known limits:
 
 ### Bot test checklist
 
+- [ ] Bots are full characters in kit colours, stand with an idle animation and run with a run animation. No `[BotService]` warning in the Output.
+- [ ] A bot's kick, tackle and stumble show a pose; the bot keeper stretches when it dives.
+- [ ] A ring in the team colour follows the bot that has the ball.
 - [ ] Play alone: both teams line up with 11 (you, `BOT 2` to `BOT 10` and a `GK BOT` on yours).
 - [ ] After kickoff the nearest bots go to the ball and the rest keep their shape.
 - [ ] A bot with the ball dribbles towards the other goal, passes when you close it down, and shoots near the box.
@@ -770,8 +793,8 @@ ones to try in playtests:
 
 - **Goalkeeper follow-ups:** a way to choose who plays in goal, penalties, goal kicks and
   corners.
-- **Bot follow-ups:** real character models and animations, sprinting and abilities,
-  difficulty levels, off-the-ball runs, and reduced rewards for matches against bots.
+- **Bot follow-ups:** kits and faces (shirt textures, hair), goal celebrations, sprinting and
+  abilities, difficulty levels, off-the-ball runs, and reduced rewards for matches against bots.
 - **Phase 2 follow-ups:** parties, skill-based matching, region preference, a penalty for
   abandoning, and restoring the EGO meter on rejoin.
 - **Phase 3 follow-ups:** sounds, Awakening animations, 2 or 3 more abilities after the first

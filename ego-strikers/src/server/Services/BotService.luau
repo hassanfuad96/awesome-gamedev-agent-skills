@@ -4,7 +4,13 @@
 -- the rest. A bot leaves within half a second of a player taking its slot and comes back
 -- if they go. The bot in the goalkeeper slot is a goalkeeper; the others are outfield.
 --
--- A bot is a simple server-owned figure with a Humanoid. This service only decides where
+-- A bot is a server-owned R15 character: Roblox's standard blocky rig, cloned from one
+-- template and coloured as a kit. The server plays its idle and run animations; kicks,
+-- tackles, stumbles and dives are the same procedural poses players use, played on each
+-- client (AnimationController) from the Action events, which carry the bot's model name.
+-- If the rig cannot be created (no network), bots fall back to a plain block figure.
+--
+-- This service only decides where
 -- it runs and when it wants to pass, shoot or tackle (BotBrain and KeeperBrain hold the
 -- maths). BallService applies the rules, with the same reach, speeds and tackle range as
 -- for players.
@@ -24,6 +30,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared.Config.GameConfig)
 local BalanceConfig = require(Shared.Config.BalanceConfig)
+local AnimationConfig = require(Shared.Config.AnimationConfig)
 local BallMath = require(Shared.Util.BallMath)
 local BotBrain = require(Shared.Util.BotBrain)
 local KeeperBrain = require(Shared.Util.KeeperBrain)
@@ -34,8 +41,11 @@ local KEEPER = BalanceConfig.Goalkeeper
 local PASS = BalanceConfig.Pass
 local SHOT = BalanceConfig.Shot
 local PITCH = GameConfig.Pitch
+local BOT_ANIMATIONS = AnimationConfig.Bots
+local BallRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BallRemote")
 local SYNC_SECONDS = 0.5
-local HIP_HEIGHT = 2
+local HIP_HEIGHT = 2 -- block figure only
+local TEMPLATE_TIMEOUT_SECONDS = 12
 
 local BotService = {}
 
@@ -51,6 +61,9 @@ type Bot = {
 	noCatchUntil: number,
 	stunnedUntil: number,
 	-- Private.
+	idleTrack: AnimationTrack?,
+	runTrack: AnimationTrack?,
+	running: boolean,
 	key: string,
 	slotIndex: number,
 	home: Vector3, -- formation spot, flat
@@ -69,6 +82,10 @@ local services
 local bots: { [string]: Bot } = {}
 local folder: Folder? = nil
 local sinceSync = SYNC_SECONDS
+-- The R15 rig every bot is cloned from. "Loading" until Roblox returns it.
+local template: Model? = nil
+local templateState = "Loading"
+local templateRequestedAt = 0
 local rng = Random.new()
 
 local function now(): number
@@ -96,9 +113,139 @@ local function bodyPart(model: Model, root: BasePart, name: string, size: Vector
 	return part
 end
 
-local function buildModel(teamName: string, teamColor: Color3, cframe: CFrame, keeper: boolean, labelText: string): (Model, BasePart, Humanoid)
+local function nameTag(head: BasePart, teamColor: Color3, labelText: string)
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "TeamMarker"
+	billboard.Size = UDim2.fromOffset(140, 34)
+	billboard.StudsOffset = Vector3.new(0, 2.6, 0)
+	billboard.MaxDistance = 140
+	billboard.Adornee = head
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBold
+	label.TextScaled = true
+	label.TextColor3 = teamColor
+	label.TextStrokeTransparency = 0.3
+	label.Text = labelText
+	label.Parent = billboard
+	billboard.Parent = head
+end
+
+local function setUpHumanoid(humanoid: Humanoid)
+	humanoid.BreakJointsOnDeath = false
+	humanoid.WalkSpeed = BOTS.RunSpeed
+	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+end
+
+-- Kit colours for each R15 part. Keepers wear a different shirt and white gloves.
+local SKIN = Color3.fromRGB(235, 200, 170)
+local SHORTS = Color3.fromRGB(35, 38, 48)
+local BOOTS = Color3.fromRGB(20, 20, 24)
+
+local function kitColors(teamColor: Color3, keeper: boolean): { [string]: Color3 }
+	local shirt = if keeper then teamColor:Lerp(Color3.fromRGB(255, 220, 60), 0.55) else teamColor
+	local hands = if keeper then Color3.fromRGB(255, 255, 255) else SKIN
+	local socks = teamColor:Lerp(Color3.new(1, 1, 1), 0.35)
+	return {
+		Head = SKIN,
+		UpperTorso = shirt,
+		LowerTorso = SHORTS,
+		LeftUpperArm = shirt,
+		RightUpperArm = shirt,
+		LeftLowerArm = if keeper then shirt else SKIN,
+		RightLowerArm = if keeper then shirt else SKIN,
+		LeftHand = hands,
+		RightHand = hands,
+		LeftUpperLeg = SHORTS,
+		RightUpperLeg = SHORTS,
+		LeftLowerLeg = socks,
+		RightLowerLeg = socks,
+		LeftFoot = BOOTS,
+		RightFoot = BOOTS,
+	}
+end
+
+local function loadTrack(animator: Animator, id: string, priority: Enum.AnimationPriority): AnimationTrack?
+	if id == "" then
+		return nil
+	end
+	local animation = Instance.new("Animation")
+	animation.AnimationId = id
+	local ok, track = pcall(function()
+		return animator:LoadAnimation(animation)
+	end)
+	if not ok then
+		return nil
+	end
+	track.Priority = priority
+	track.Looped = true
+	return track
+end
+
+-- A real R15 character cloned from the template. `cframe` is on the floor.
+local function buildCharacter(
+	source: Model,
+	modelName: string,
+	teamName: string,
+	teamColor: Color3,
+	cframe: CFrame,
+	keeper: boolean,
+	labelText: string
+): (Model?, BasePart?, Humanoid?, AnimationTrack?, AnimationTrack?)
+	local model = source:Clone()
+	local root = model:FindFirstChild("HumanoidRootPart")
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	local head = model:FindFirstChild("Head")
+	if not root or not root:IsA("BasePart") or not humanoid or not head or not head:IsA("BasePart") then
+		model:Destroy()
+		return nil, nil, nil, nil, nil
+	end
+	model.Name = modelName
+	model.PrimaryPart = root
+	for name, color in kitColors(teamColor, keeper) do
+		local part = model:FindFirstChild(name)
+		if part and part:IsA("BasePart") then
+			part.Color = color
+			part.Material = Enum.Material.SmoothPlastic
+			part.CanTouch = false
+		end
+	end
+	root.CanTouch = false
+	setUpHumanoid(humanoid)
+	nameTag(head, teamColor, labelText)
+
+	model:SetAttribute("Bot", true)
+	model:SetAttribute("Goalkeeper", keeper)
+	model:SetAttribute("Team", teamName)
+	model.Parent = folder :: Folder
+	local height = humanoid.HipHeight + root.Size.Y / 2
+	model:PivotTo(cframe + Vector3.new(0, height, 0))
+	root:SetNetworkOwner(nil) -- the server moves the bot
+
+	local animator = humanoid:FindFirstChildOfClass("Animator")
+	if not animator then
+		animator = Instance.new("Animator")
+		animator.Parent = humanoid
+	end
+	local idle = loadTrack(animator :: Animator, BOT_ANIMATIONS.Idle, Enum.AnimationPriority.Idle)
+	local run = loadTrack(animator :: Animator, BOT_ANIMATIONS.Run, Enum.AnimationPriority.Movement)
+	if idle then
+		idle:Play()
+	end
+	return model, root, humanoid, idle, run
+end
+
+-- Fallback when the R15 rig is not available: a figure made of blocks, with no animation.
+local function buildBlockFigure(modelName: string, teamName: string, teamColor: Color3, cframe: CFrame, keeper: boolean, labelText: string): (Model, BasePart, Humanoid)
+	cframe += Vector3.new(0, HIP_HEIGHT + 1, 0)
 	local model = Instance.new("Model")
-	model.Name = `{teamName}Bot{labelText}`
+	model.Name = modelName
 
 	local root = Instance.new("Part")
 	root.Name = "HumanoidRootPart"
@@ -127,31 +274,9 @@ local function buildModel(teamName: string, teamColor: Color3, cframe: CFrame, k
 	humanoid.RigType = Enum.HumanoidRigType.R15
 	humanoid.HipHeight = HIP_HEIGHT
 	humanoid.RequiresNeck = false
-	humanoid.BreakJointsOnDeath = false
-	humanoid.WalkSpeed = BOTS.RunSpeed
-	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-	humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
-	humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
-	humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
-	humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+	setUpHumanoid(humanoid)
 	humanoid.Parent = model
-
-	local billboard = Instance.new("BillboardGui")
-	billboard.Name = "TeamMarker"
-	billboard.Size = UDim2.fromOffset(140, 34)
-	billboard.StudsOffset = Vector3.new(0, 2.6, 0)
-	billboard.MaxDistance = 140
-	billboard.Adornee = head
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.GothamBold
-	label.TextScaled = true
-	label.TextColor3 = teamColor
-	label.TextStrokeTransparency = 0.3
-	label.Text = labelText
-	label.Parent = billboard
-	billboard.Parent = head
+	nameTag(head, teamColor, labelText)
 
 	model:SetAttribute("Bot", true)
 	model:SetAttribute("Goalkeeper", keeper)
@@ -172,11 +297,19 @@ local function spawnBot(team, index: number)
 	local slot = GameConfig.Formation[index]
 	local keeper = isKeeperSlot(index)
 	local key = `{team.Name}:{index}`
-	local cframe = services.MatchService.GetSlotCFrame(team.Name, index)
-	local position = Vector3.new(cframe.Position.X, PITCH.FloorY + HIP_HEIGHT + 1, cframe.Position.Z)
+	local slotCFrame = services.MatchService.GetSlotCFrame(team.Name, index)
+	local floor = slotCFrame.Rotation + Vector3.new(slotCFrame.Position.X, PITCH.FloorY, slotCFrame.Position.Z)
 	local labelText = if keeper then "GK BOT" else `BOT {index}`
-	local model, root, humanoid =
-		buildModel(team.Name, team.Color.Color, cframe.Rotation + position, keeper, labelText)
+	local modelName = `Bot_{team.Name}_{index}`
+	local model: Model?, root: BasePart?, humanoid: Humanoid? = nil, nil, nil
+	local idleTrack: AnimationTrack?, runTrack: AnimationTrack? = nil, nil
+	if template then
+		model, root, humanoid, idleTrack, runTrack =
+			buildCharacter(template, modelName, team.Name, team.Color.Color, floor, keeper, labelText)
+	end
+	if not model or not root or not humanoid then
+		model, root, humanoid = buildBlockFigure(modelName, team.Name, team.Color.Color, floor, keeper, labelText)
+	end
 	local home = BallMath.formationPosition(team.Side, slot.Depth * PITCH.Length / 2, slot.Lateral * PITCH.Width / 2, 0)
 	bots[key] = {
 		model = model,
@@ -188,6 +321,9 @@ local function spawnBot(team, index: number)
 		diveUntil = 0,
 		noCatchUntil = 0,
 		stunnedUntil = 0,
+		idleTrack = idleTrack,
+		runTrack = runTrack,
+		running = false,
 		key = key,
 		slotIndex = index,
 		home = home,
@@ -231,6 +367,13 @@ local function wantsBot(teamName: string, index: number, outfieldSoFar: number):
 end
 
 local function sync()
+	if templateState == "Loading" then
+		if now() - templateRequestedAt < TEMPLATE_TIMEOUT_SECONDS then
+			return -- wait for the character rig before spawning anyone
+		end
+		templateState = "Failed"
+		warn("[BotService] The R15 rig did not load in time; bots will be block figures")
+	end
 	local allowed = BOTS.InLobby or services.MatchmakingService.GetRole() ~= "Lobby"
 	for _, team in GameConfig.Teams do
 		local teamAllowed = allowed and (BOTS.FillEmptyTeams or teamHasPlayers(team.Name))
@@ -371,6 +514,7 @@ local function thinkKeeper(bot: Bot)
 					bot.diveUntil = t + KEEPER.DiveWindowSeconds
 					bot.boostUntil = t + KEEPER.DiveSeconds
 					bot.diveReadyAt = t + KEEPER.DiveCooldownSeconds
+					BallRemote:FireAllClients("Action", "Dive", 0, { botName = bot.model.Name })
 				end
 			end
 		else
@@ -526,6 +670,51 @@ function BotService.Start()
 	created.Name = "Bots"
 	created.Parent = Workspace
 	folder = created
+
+	-- One web call for the rig; every bot is a clone of it.
+	templateRequestedAt = now()
+	task.spawn(function()
+		local ok, result = pcall(function()
+			return Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+		end)
+		if templateState ~= "Loading" then
+			return -- gave up waiting
+		end
+		if ok and result and result:FindFirstChild("HumanoidRootPart") then
+			for _, descendant in result:GetDescendants() do
+				-- Player-only scripts and anything that would override the kit colours.
+				if descendant:IsA("LuaSourceContainer") or descendant:IsA("BodyColors") then
+					descendant:Destroy()
+				end
+			end
+			template = result
+			templateState = "Ready"
+		else
+			templateState = "Failed"
+			warn(`[BotService] Could not create the R15 rig ({tostring(result)}); bots will be block figures`)
+		end
+	end)
+end
+
+-- Idle or run, at a pace that matches how fast the bot is moving.
+local function animate(bot: Bot)
+	local run = bot.runTrack
+	if not run then
+		return
+	end
+	local speed = BallMath.flat(bot.root.AssemblyLinearVelocity).Magnitude
+	local moving = speed > BOT_ANIMATIONS.MovingSpeed
+	if moving ~= bot.running then
+		bot.running = moving
+		if moving then
+			run:Play(0.15)
+		else
+			run:Stop(0.2)
+		end
+	end
+	if moving then
+		run:AdjustSpeed(math.clamp(speed / BOT_ANIMATIONS.RunAnimationSpeed, 0.5, 3))
+	end
 end
 
 function BotService.Step(dt: number)
@@ -541,6 +730,7 @@ function BotService.Step(dt: number)
 		if bot.model.Parent == nil then
 			continue
 		end
+		animate(bot)
 		if bot.keeper then
 			thinkKeeper(bot) -- every frame: a keeper has to react quickly
 		elseif t >= bot.nextThinkAt then
@@ -561,8 +751,8 @@ function BotService.PlaceAll()
 			continue
 		end
 		local cframe = services.MatchService.GetSlotCFrame(bot.teamName, bot.slotIndex)
-		local position = Vector3.new(cframe.Position.X, PITCH.FloorY + HIP_HEIGHT + 1, cframe.Position.Z)
-		bot.root.CFrame = cframe.Rotation + position
+		local height = PITCH.FloorY + bot.humanoid.HipHeight + bot.root.Size.Y / 2
+		bot.root.CFrame = cframe.Rotation + Vector3.new(cframe.Position.X, height, cframe.Position.Z)
 		bot.root.AssemblyLinearVelocity = Vector3.zero
 		bot.humanoid:Move(Vector3.zero)
 		bot.hadBall = false
