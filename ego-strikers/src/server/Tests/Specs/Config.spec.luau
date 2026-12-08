@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared.Config.GameConfig)
 local MatchmakingConfig = require(Shared.Config.MatchmakingConfig)
+local KitConfig = require(Shared.Config.KitConfig)
 
 return function(t)
 	t.test("there is a formation slot for every player on a team", function()
@@ -31,6 +32,19 @@ return function(t)
 		t.truthy(pitch.PenaltyWidth > pitch.GoalWidth)
 		t.truthy(pitch.PenaltyWidth < pitch.Width)
 		t.truthy(pitch.PenaltyDepth < pitch.Length / 2)
+	end)
+
+	t.test("every team has a kit, and every slot a different shirt number", function()
+		for _, team in GameConfig.Teams do
+			t.truthy(KitConfig.Teams[team.Name], `no kit for {team.Name}`)
+		end
+		local seen = {}
+		for index = 1, GameConfig.TeamSize do
+			local number = KitConfig.Numbers[index]
+			t.truthy(number, `no shirt number for slot {index}`)
+			t.falsy(seen[number], `shirt number {number} is used twice`)
+			seen[number] = true
+		end
 	end)
 
 	t.test("a full match is two full teams", function()

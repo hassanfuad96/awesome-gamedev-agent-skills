@@ -5,7 +5,7 @@
 -- if they go. The bot in the goalkeeper slot is a goalkeeper; the others are outfield.
 --
 -- A bot is a server-owned R15 character: Roblox's standard blocky rig, cloned from one
--- template and coloured as a kit. The server plays its idle and run animations; kicks,
+-- template and dressed by BotAppearance (kit, shirt number, face and hair; see KitConfig). The server plays its idle and run animations; kicks,
 -- tackles, stumbles and dives are the same procedural poses players use, played on each
 -- client (AnimationController) from the Action events, which carry the bot's model name.
 -- If the rig cannot be created (no network), bots fall back to a plain block figure.
@@ -34,6 +34,7 @@ local AnimationConfig = require(Shared.Config.AnimationConfig)
 local BallMath = require(Shared.Util.BallMath)
 local BotBrain = require(Shared.Util.BotBrain)
 local KeeperBrain = require(Shared.Util.KeeperBrain)
+local BotAppearance = require(script.Parent.Parent:WaitForChild("Bots"):WaitForChild("BotAppearance"))
 
 local BOTS = BalanceConfig.Bots
 local BOT = BalanceConfig.GoalkeeperBot -- keeper-only numbers
@@ -143,34 +144,6 @@ local function setUpHumanoid(humanoid: Humanoid)
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
 end
 
--- Kit colours for each R15 part. Keepers wear a different shirt and white gloves.
-local SKIN = Color3.fromRGB(235, 200, 170)
-local SHORTS = Color3.fromRGB(35, 38, 48)
-local BOOTS = Color3.fromRGB(20, 20, 24)
-
-local function kitColors(teamColor: Color3, keeper: boolean): { [string]: Color3 }
-	local shirt = if keeper then teamColor:Lerp(Color3.fromRGB(255, 220, 60), 0.55) else teamColor
-	local hands = if keeper then Color3.fromRGB(255, 255, 255) else SKIN
-	local socks = teamColor:Lerp(Color3.new(1, 1, 1), 0.35)
-	return {
-		Head = SKIN,
-		UpperTorso = shirt,
-		LowerTorso = SHORTS,
-		LeftUpperArm = shirt,
-		RightUpperArm = shirt,
-		LeftLowerArm = if keeper then shirt else SKIN,
-		RightLowerArm = if keeper then shirt else SKIN,
-		LeftHand = hands,
-		RightHand = hands,
-		LeftUpperLeg = SHORTS,
-		RightUpperLeg = SHORTS,
-		LeftLowerLeg = socks,
-		RightLowerLeg = socks,
-		LeftFoot = BOOTS,
-		RightFoot = BOOTS,
-	}
-end
-
 local function loadTrack(animator: Animator, id: string, priority: Enum.AnimationPriority): AnimationTrack?
 	if id == "" then
 		return nil
@@ -196,7 +169,8 @@ local function buildCharacter(
 	teamColor: Color3,
 	cframe: CFrame,
 	keeper: boolean,
-	labelText: string
+	labelText: string,
+	look: BotAppearance.Look
 ): (Model?, BasePart?, Humanoid?, AnimationTrack?, AnimationTrack?)
 	local model = source:Clone()
 	local root = model:FindFirstChild("HumanoidRootPart")
@@ -208,15 +182,12 @@ local function buildCharacter(
 	end
 	model.Name = modelName
 	model.PrimaryPart = root
-	for name, color in kitColors(teamColor, keeper) do
-		local part = model:FindFirstChild(name)
-		if part and part:IsA("BasePart") then
-			part.Color = color
-			part.Material = Enum.Material.SmoothPlastic
+	for _, part in model:GetChildren() do
+		if part:IsA("BasePart") then
 			part.CanTouch = false
 		end
 	end
-	root.CanTouch = false
+	BotAppearance.apply(model, look)
 	setUpHumanoid(humanoid)
 	nameTag(head, teamColor, labelText)
 
@@ -243,7 +214,15 @@ local function buildCharacter(
 end
 
 -- Fallback when the R15 rig is not available: a figure made of blocks, with no animation.
-local function buildBlockFigure(modelName: string, teamName: string, teamColor: Color3, cframe: CFrame, keeper: boolean, labelText: string): (Model, BasePart, Humanoid)
+local function buildBlockFigure(
+	modelName: string,
+	teamName: string,
+	teamColor: Color3,
+	cframe: CFrame,
+	keeper: boolean,
+	labelText: string,
+	look: BotAppearance.Look
+): (Model, BasePart, Humanoid)
 	cframe += Vector3.new(0, HIP_HEIGHT + 1, 0)
 	local model = Instance.new("Model")
 	model.Name = modelName
@@ -278,6 +257,7 @@ local function buildBlockFigure(modelName: string, teamName: string, teamColor: 
 	setUpHumanoid(humanoid)
 	humanoid.Parent = model
 	nameTag(head, teamColor, labelText)
+	BotAppearance.apply(model, look)
 
 	model:SetAttribute("Label", labelText)
 	model:SetAttribute("Bot", true)
@@ -301,16 +281,17 @@ local function spawnBot(team, index: number)
 	local key = `{team.Name}:{index}`
 	local slotCFrame = services.MatchService.GetSlotCFrame(team.Name, index)
 	local floor = slotCFrame.Rotation + Vector3.new(slotCFrame.Position.X, PITCH.FloorY, slotCFrame.Position.Z)
-	local labelText = if keeper then "GK BOT" else `BOT {index}`
+	local look = BotAppearance.lookFor(team.Name, index, keeper)
+	local labelText = if keeper then "GK BOT" else `BOT {look.number}`
 	local modelName = `Bot_{team.Name}_{index}`
 	local model: Model?, root: BasePart?, humanoid: Humanoid? = nil, nil, nil
 	local idleTrack: AnimationTrack?, runTrack: AnimationTrack? = nil, nil
 	if template then
 		model, root, humanoid, idleTrack, runTrack =
-			buildCharacter(template, modelName, team.Name, team.Color.Color, floor, keeper, labelText)
+			buildCharacter(template, modelName, team.Name, team.Color.Color, floor, keeper, labelText, look)
 	end
 	if not model or not root or not humanoid then
-		model, root, humanoid = buildBlockFigure(modelName, team.Name, team.Color.Color, floor, keeper, labelText)
+		model, root, humanoid = buildBlockFigure(modelName, team.Name, team.Color.Color, floor, keeper, labelText, look)
 	end
 	local home = BallMath.formationPosition(team.Side, slot.Depth * PITCH.Length / 2, slot.Lateral * PITCH.Width / 2, 0)
 	bots[key] = {

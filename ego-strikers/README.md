@@ -714,9 +714,9 @@ and `KeeperBrain.luau` (both unit tested); `BallService` applies the rules throu
 
 ### Bot characters and animations
 
-Bots are real R15 characters: Roblox's standard blocky rig, coloured as a kit (team-colour
-shirt, dark shorts, lighter socks; keepers get a yellow-tinted shirt and white gloves).
-The server asks Roblox for the rig once at start-up and clones it for every bot.
+Bots are real R15 characters: Roblox's standard blocky rig, dressed in a team kit with a
+face and hair. The server asks Roblox for the rig once at start-up and clones it for every
+bot.
 
 | Animation | How |
 |---|---|
@@ -736,9 +736,28 @@ one in possession.
 If the rig cannot be created (for example Studio is offline), a warning is printed and bots
 fall back to plain block figures with no animation; everything else works the same.
 
-Known limits:
+### Kits and faces
 
-- Bots have no faces, hair or clothing textures.
+Everything a bot wears is made from colours, simple shapes and text, so it needs no
+uploaded assets. It is all set in `src/shared/Config/KitConfig.luau` and applied by
+`src/server/Bots/BotAppearance.luau`.
+
+| Part | Detail |
+|---|---|
+| Kit | Shirt, trim, shorts and sock colours per team, plus a shirt pattern: `Plain`, `Stripes`, `Hoops` or `Sash`. Blue wears blue with white stripes and navy shorts; Red wears red with a white sash and white shorts. |
+| Goalkeeper kit | Its own colours (yellow for Blue, green for Red), long sleeves and white gloves. |
+| Shirt number | Large on the back, small on the chest. Traditional numbers by position (keeper 1, strikers 9 and 10, and so on; `KitConfig.Numbers`). The name tag and goal banner use the same number, so "BOT 9" is the striker. |
+| Face | The classic Roblox face, which ships with every client. Add your own decal ids to `KitConfig.Faces` for variety. |
+| Skin and hair | Six skin tones, six hair colours and six hair styles (short, flat top, long, headband, mohawk, bald). Hair is a few blocks welded to the head. |
+
+Each bot's look is chosen from its team and slot, so the same bot looks the same in every
+match and on every server.
+
+The pattern and numbers are drawn on the shirt's front and back only (not the sides or
+sleeves), and hair is blocky. For photo-quality kits you would upload shirt textures and
+hair accessories; `BotAppearance.apply` is the one place to change.
+
+Known limits:
 - A match against bots pays the normal XP and coins, and one player is enough to start a
   match (`MinPlayersToStart = 1`). Before a public release, decide whether bot matches
   should pay less.
@@ -749,10 +768,12 @@ Known limits:
 
 ### Bot test checklist
 
+- [ ] Blue bots wear striped shirts and Red bots a sash, each with a number front and back; keepers wear a different colour and gloves.
+- [ ] Bots have faces, and varied skin tones and hair. Stop and start the game: each bot looks the same as before.
 - [ ] Bots are full characters in kit colours, stand with an idle animation and run with a run animation. No `[BotService]` warning in the Output.
 - [ ] A bot's kick, tackle and stumble show a pose; the bot keeper stretches when it dives.
 - [ ] A ring in the team colour follows the bot that has the ball.
-- [ ] Play alone: both teams line up with 11 (you, `BOT 2` to `BOT 10` and a `GK BOT` on yours).
+- [ ] Play alone: both teams line up with 11 (you, nine numbered bots and a `GK BOT` on yours).
 - [ ] After kickoff the nearest bots go to the ball and the rest keep their shape.
 - [ ] A bot with the ball dribbles towards the other goal, passes when you close it down, and shoots near the box.
 - [ ] Tackle a bot (R): the ball pops loose and the bot stumbles. The feed says you won the ball from a bot.
@@ -799,7 +820,7 @@ ones to try in playtests:
 
 - **Goalkeeper follow-ups:** a way to choose who plays in goal, penalties, goal kicks and
   corners.
-- **Bot follow-ups:** kits and faces (shirt textures, hair), sprinting and
+- **Bot follow-ups:** uploaded shirt textures and hair accessories, sprinting and
   abilities, difficulty levels, off-the-ball runs, and reduced rewards for matches against bots.
 - **Phase 2 follow-ups:** parties, skill-based matching, region preference, a penalty for
   abandoning, and restoring the EGO meter on rejoin.
