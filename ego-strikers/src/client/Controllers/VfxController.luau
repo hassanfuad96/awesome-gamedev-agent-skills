@@ -443,10 +443,24 @@ local function onFx(abilityId: string, userId: number, data: any)
 	end
 end
 
-local function onAwakening(userId: number, ultimateId: string)
+local function onAwakening(userId: number, ultimateId: string, data: any)
 	local ultimate = AbilityConfig.Ultimates[ultimateId]
 	local player = Players:GetPlayerByUserId(userId)
 	local root = rootOf(player)
+	if ultimate and not player and type(data) == "table" and type(data.botName) == "string" then
+		-- A bot Awakened. Its glow is made by the server; add the burst and the banner.
+		local folder = Workspace:FindFirstChild("Bots")
+		local bot = folder and folder:FindFirstChild(data.botName)
+		local botRoot = bot and bot:FindFirstChild("HumanoidRootPart")
+		if botRoot and botRoot:IsA("BasePart") then
+			shockwave(botRoot.Position, ultimate.Color, 24, 0.6)
+			sparks(botRoot.Position, ultimate.Color, 40, 38)
+			groundRing(feetPosition(botRoot), ultimate.Color, 4, 30, 0.7)
+			local label = if type(data.label) == "string" then data.label else "BOT"
+			context.HUD.ShowBanner(`{label} AWAKENS`, ultimate.Name, ultimate.Color, 1.6)
+		end
+		return
+	end
 	if not ultimate or not player or not root then
 		return
 	end
@@ -475,7 +489,7 @@ function VfxController.Start(ctx)
 		if kind == "Fx" then
 			onFx(a, b, c)
 		elseif kind == "Awakening" then
-			onAwakening(a, b)
+			onAwakening(a, b, c)
 		end
 	end)
 	BallRemote.OnClientEvent:Connect(function(kind: string, action: any, userId: any, data: any)

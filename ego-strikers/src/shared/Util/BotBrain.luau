@@ -74,6 +74,47 @@ function BotBrain.dribbleDirection(position: Vector3, side: number, pitch: Pitch
 	return direction
 end
 
+export type AwakenSituation = {
+	holding: boolean, -- has the ball
+	state: string, -- "Attack", "Defend" or "Loose", as for shapePosition
+	presser: boolean, -- one of the bots sent to the ball
+	distanceToGoal: number, -- to the goal it attacks
+	distanceToBall: number,
+	pressure: number, -- distance to the nearest opponent
+	fullSeconds: number, -- how long the meter has been full
+}
+export type AwakenTuning = {
+	ShootRange: number,
+	PredatorRangeFactor: number,
+	PhantomPressure: number,
+	PhantomChaseDistance: number,
+	IronRange: number,
+	AwakenForceAfterSeconds: number,
+}
+
+-- Should a bot with a full EGO meter Awaken now? Each ultimate waits for the moment it is
+-- good for, so the eight seconds are not wasted:
+--   PredatorStrike  on the ball and close enough to get a shot away
+--   PhantomRun      on the ball with a defender closing in, or a long chase for a loose ball
+--   IronTerritory   the other team has the ball nearby
+-- A bot that has waited too long uses it the next time it is involved in play.
+function BotBrain.shouldAwaken(ultimateId: string, s: AwakenSituation, tuning: AwakenTuning): boolean
+	if s.fullSeconds >= tuning.AwakenForceAfterSeconds and (s.holding or s.presser) then
+		return true
+	end
+	if ultimateId == "PredatorStrike" then
+		return s.holding and s.distanceToGoal <= tuning.ShootRange * tuning.PredatorRangeFactor
+	elseif ultimateId == "PhantomRun" then
+		if s.holding then
+			return s.pressure <= tuning.PhantomPressure
+		end
+		return s.presser and s.state == "Loose" and s.distanceToBall >= tuning.PhantomChaseDistance
+	elseif ultimateId == "IronTerritory" then
+		return s.state == "Defend" and s.distanceToBall <= tuning.IronRange
+	end
+	return false
+end
+
 -- The `count` candidates nearest to `point`, as a set of their indices.
 function BotBrain.nearestIndices(point: Vector3, positions: { Vector3 }, count: number): { [number]: boolean }
 	local order = {}

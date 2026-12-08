@@ -82,13 +82,23 @@ export type BotKeeper = {
 	diveUntil: number,
 	noCatchUntil: number,
 	stunnedUntil: number,
-	immuneUntil: number, -- Quick Turn or Elastico: tackles miss until then
+	pickupBonus: number, -- extra pickup reach (Predator Strike)
+	tackleRangeMultiplier: number, -- Iron Territory
+	immuneUntil: number, -- Quick Turn, Elastico or Phantom Run: tackles miss until then
 	wrongFootSeconds: number?, -- how long a tackler who misses during it is stuck
 }
 local botHolder: BotKeeper? = nil
 
 -- The most recent kick, for pass / interception / shot-on-target credit.
-type KickRecord = { player: Player?, teamName: string?, kind: string, time: number, onTargetAwarded: boolean }
+-- botName is set (and player is nil) when a bot kicked it.
+type KickRecord = {
+	player: Player?,
+	botName: string?,
+	teamName: string?,
+	kind: string,
+	time: number,
+	onTargetAwarded: boolean,
+}
 local lastKick: KickRecord? = nil
 local PASS_CREDIT_SECONDS = 4
 local SHOT_CREDIT_SECONDS = 3
@@ -228,6 +238,8 @@ local function creditPossessionChange(player: Player)
 	if receiverTeam == record.teamName then
 		if record.kind == "Pass" and record.player and record.player.Parent ~= nil then
 			services.GameEventService.Report(record.player, "Pass")
+		elseif record.kind == "Pass" and record.botName then
+			services.BotService.Report(record.botName, "Pass") -- a bot's pass to a player
 		end
 	else
 		services.GameEventService.Report(player, "Interception")
@@ -612,9 +624,14 @@ end
 local function botGain(bot: BotKeeper)
 	local record = lastKick
 	lastKick = nil
-	if record and record.player and record.player.Parent ~= nil and now() - record.time <= PASS_CREDIT_SECONDS then
-		if record.kind == "Pass" and record.teamName == bot.teamName then
+	if record and now() - record.time <= PASS_CREDIT_SECONDS then
+		local name = bot.model.Name
+		if record.teamName ~= bot.teamName then
+			services.BotService.Report(name, "Interception")
+		elseif record.kind == "Pass" and record.player and record.player.Parent ~= nil then
 			services.GameEventService.Report(record.player, "Pass") -- a player's pass to a bot counts
+		elseif record.kind == "Pass" and record.botName and record.botName ~= name then
+			services.BotService.Report(record.botName, "Pass")
 		end
 	end
 	curve = nil
@@ -641,6 +658,8 @@ local function botSave(bot: BotKeeper, speed: number, kickRecord: KickRecord?, r
 		kickRecord.onTargetAwarded = true
 		if kickRecord.player and kickRecord.player.Parent ~= nil then
 			services.GameEventService.Report(kickRecord.player, "ShotOnTarget")
+		elseif kickRecord.botName then
+			services.BotService.Report(kickRecord.botName, "ShotOnTarget")
 		end
 	end
 	if speed > KEEPER.CatchMaxSpeed then
@@ -756,7 +775,7 @@ local function tryPickup()
 			continue
 		end
 		local hands = bot.keeper and BallMath.insidePenaltyArea(bot.root.Position, bot.side, PITCH)
-		local reach = radius
+		local reach = radius + bot.pickupBonus
 		local maxHeight = BALL.PickupMaxHeight
 		if hands then
 			reach = KEEPER.CatchRadius + (if t < bot.diveUntil then KEEPER.DiveReachBonus else 0)
@@ -801,6 +820,8 @@ local function tryPickup()
 			kickRecord.onTargetAwarded = true
 			if kickRecord.player and kickRecord.player.Parent ~= nil then
 				services.GameEventService.Report(kickRecord.player, "ShotOnTarget")
+			elseif kickRecord.botName then
+				services.BotService.Report(kickRecord.botName, "ShotOnTarget")
 			end
 		end
 		services.GameEventService.Report(keeper, "Save")
@@ -859,6 +880,8 @@ local function checkShotOnTarget()
 		record.onTargetAwarded = true
 		if record.player and record.player.Parent ~= nil then
 			services.GameEventService.Report(record.player, "ShotOnTarget")
+		elseif record.botName then
+			services.BotService.Report(record.botName, "ShotOnTarget")
 		end
 	end
 end
@@ -982,7 +1005,14 @@ function BallService.BotKick(bot: BotKeeper, velocity: Vector3, kind: string, op
 			endsAt = now() + opts.curve.seconds,
 		}
 	end
-	lastKick = { player = nil, teamName = bot.teamName, kind = kind, time = now(), onTargetAwarded = false }
+	lastKick = {
+		player = nil,
+		botName = bot.model.Name,
+		teamName = bot.teamName,
+		kind = kind,
+		time = now(),
+		onTargetAwarded = false,
+	}
 	BallRemote:FireAllClients("Action", "Kick", 0, {
 		botName = bot.model.Name,
 		kind = kind,
@@ -1013,7 +1043,7 @@ function BallService.BotTackle(bot: BotKeeper): boolean
 	local distance = offset.Magnitude
 	local look = BallMath.flatUnit(bot.root.CFrame.LookVector) or Vector3.zAxis
 	local facing = distance < 2 or look:Dot(offset / distance) >= TACKLE.FacingDot
-	local success = distance <= TACKLE.Range and facing
+	local success = distance <= TACKLE.Range * bot.tackleRangeMultiplier and facing
 	local wrongFootSeconds = nil
 	if success and victim and services.AbilityService.IsTackleImmune(victim) then
 		success = false
@@ -1039,6 +1069,7 @@ function BallService.BotTackle(bot: BotKeeper): boolean
 		ball.AssemblyLinearVelocity = toward * TACKLE.PopSpeed + Vector3.new(0, TACKLE.PopLoft, 0)
 		pushTouch(nil, bot.teamName, bot.model.Name)
 		lastKick = nil
+		services.BotService.Report(bot.model.Name, "Tackle")
 	else
 		bot.stunnedUntil = t + (wrongFootSeconds or TACKLE.WhiffRecoverySeconds)
 	end

@@ -22,7 +22,11 @@
 --
 -- Outfield bots sprint on the players' stamina rules and use the players' abilities
 -- (Lightning Dash, Quick Turn, Elastico, Power Shot, Curve Shot) with the same cooldowns
--- and costs, from a loadout set by formation role. They have no EGO and never Awaken.
+-- and costs, from a loadout set by formation role.
+--
+-- Outfield bots also have an EGO meter, filled by the same events, gains and caps as a
+-- player's, and Awaken with the ultimate for their role. A bot with a full meter does not
+-- fire at once: BotBrain.shouldAwaken waits for a moment the ultimate is good for.
 --
 -- Bots earn nothing and are credited with nothing (no XP, EGO, stats, goals or assists).
 -- Tuning: BalanceConfig.Bots and BalanceConfig.GoalkeeperBot.
@@ -47,7 +51,11 @@ local PASS = BalanceConfig.Pass
 local SHOT = BalanceConfig.Shot
 local MOVEMENT = BalanceConfig.Movement
 local STAMINA = BalanceConfig.Stamina
-local ABILITIES = require(Shared.Config.AbilityConfig).Abilities
+local AbilityConfig = require(Shared.Config.AbilityConfig)
+local ABILITIES = AbilityConfig.Abilities
+local ULTIMATES = AbilityConfig.Ultimates
+local EGO = AbilityConfig.Ego
+local EGO_WINDOW_SECONDS = 60
 local AbilityRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("AbilityRemote")
 local PITCH = GameConfig.Pitch
 local BOT_ANIMATIONS = AnimationConfig.Bots
@@ -71,7 +79,16 @@ type Bot = {
 	stunnedUntil: number,
 	immuneUntil: number,
 	wrongFootSeconds: number?,
+	pickupBonus: number,
+	tackleRangeMultiplier: number,
 	-- Private.
+	label: string,
+	ego: number,
+	egoRecent: { [string]: { { time: number, amount: number } } },
+	egoFullSince: number?,
+	ultimate: string?,
+	awakenedUntil: number,
+	aura: { Instance },
 	stamina: number,
 	sprinting: boolean,
 	lastSprintAt: number,
@@ -310,6 +327,19 @@ local function loadoutFor(role: string, keeper: boolean): { [string]: boolean }
 	return loadout
 end
 
+-- The ultimate a bot in this formation role Awakens with (BalanceConfig.Bots.Ultimates).
+local function ultimateFor(role: string, keeper: boolean): string?
+	if keeper or not BOTS.EgoEnabled then
+		return nil
+	end
+	for word, id in BOTS.Ultimates do
+		if string.find(role, word, 1, true) and ULTIMATES[id] then
+			return id
+		end
+	end
+	return nil
+end
+
 local function spawnBot(team, index: number)
 	local slot = GameConfig.Formation[index]
 	local keeper = isKeeperSlot(index)
@@ -341,6 +371,15 @@ local function spawnBot(team, index: number)
 		stunnedUntil = 0,
 		immuneUntil = 0,
 		wrongFootSeconds = nil,
+		pickupBonus = 0,
+		tackleRangeMultiplier = 1,
+		label = labelText,
+		ego = 0,
+		egoRecent = {},
+		egoFullSince = nil,
+		ultimate = ultimateFor(slot.Role, keeper),
+		awakenedUntil = 0,
+		aura = {},
 		stamina = STAMINA.Max,
 		sprinting = false,
 		lastSprintAt = 0,
@@ -574,19 +613,173 @@ end
 
 -- Sprinting and abilities --------------------------------------------------------------------
 
+-- EGO and Awakening ---------------------------------------------------------------------------
+
+local function isAwakenedWith(bot: Bot, ultimateId: string): boolean
+	return bot.ultimate == ultimateId and bot.awakenedUntil > now()
+end
+
+local function publishEgo(bot: Bot)
+	bot.model:SetAttribute("Ego", math.floor(bot.ego + 0.5))
+	bot.model:SetAttribute("AwakeningEndsAt", if bot.awakenedUntil > now() then bot.awakenedUntil else 0)
+end
+
+-- The same rules as EgoService: the gain table, per-minute caps, only while the clock
+-- runs, and nothing during an Awakening.
+local function addEgo(bot: Bot, event: string)
+	local gain = EGO.Gains[event]
+	if not bot.ultimate or not gain or bot.awakenedUntil > now() then
+		return
+	end
+	if services.MatchService.GetPhase() ~= "Playing" then
+		return
+	end
+	local t = now()
+	local cap = EGO.MaxGainPerMinute[event]
+	if cap then
+		local kept = {}
+		local total = 0
+		for _, record in bot.egoRecent[event] or {} do
+			if t - record.time < EGO_WINDOW_SECONDS then
+				total += record.amount
+				table.insert(kept, record)
+			end
+		end
+		gain = math.min(gain, cap - total)
+		if gain <= 0 then
+			bot.egoRecent[event] = kept
+			return
+		end
+		table.insert(kept, { time = t, amount = gain })
+		bot.egoRecent[event] = kept
+	end
+	bot.ego = math.min(EGO.MeterMax, bot.ego + gain)
+	if bot.ego >= EGO.MeterMax and not bot.egoFullSince then
+		bot.egoFullSince = t
+	end
+	publishEgo(bot)
+end
+
+local function endAwakening(bot: Bot)
+	if bot.awakenedUntil == 0 then
+		return
+	end
+	bot.awakenedUntil = 0
+	bot.pickupBonus = 0
+	bot.tackleRangeMultiplier = 1
+	if bot.ultimate == "PhantomRun" then
+		bot.immuneUntil = 0
+	end
+	for _, instance in bot.aura do
+		instance:Destroy()
+	end
+	table.clear(bot.aura)
+	publishEgo(bot)
+end
+
+-- Spend the full meter. The glow is made on the server so every client sees it.
+local function awaken(bot: Bot, t: number)
+	local id = bot.ultimate
+	local ultimate = id and ULTIMATES[id]
+	if not id or not ultimate or bot.ego < EGO.MeterMax then
+		return
+	end
+	bot.ego = 0
+	bot.egoFullSince = nil
+	bot.awakenedUntil = t + EGO.AwakeningSeconds
+	if id == "PredatorStrike" then
+		bot.pickupBonus = ultimate.Params.PickupRadiusBonus
+	elseif id == "PhantomRun" then
+		bot.immuneUntil = bot.awakenedUntil -- cannot be tackled
+		bot.wrongFootSeconds = nil
+	elseif id == "IronTerritory" then
+		bot.tackleRangeMultiplier = ultimate.Params.TackleRangeMultiplier
+	end
+
+	local highlight = Instance.new("Highlight")
+	highlight.Name = "AwakeningGlow"
+	highlight.FillColor = ultimate.Color
+	highlight.FillTransparency = 0.55
+	highlight.OutlineColor = ultimate.Color
+	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
+	highlight.Parent = bot.model
+	local light = Instance.new("PointLight")
+	light.Name = "AwakeningLight"
+	light.Color = ultimate.Color
+	light.Brightness = 3
+	light.Range = if id == "IronTerritory" then ultimate.Params.AuraRadius else 12
+	light.Parent = bot.root
+	table.insert(bot.aura, highlight)
+	table.insert(bot.aura, light)
+
+	publishEgo(bot)
+	AbilityRemote:FireAllClients("Awakening", 0, id, { botName = bot.model.Name, label = bot.label, team = bot.teamName })
+end
+
+-- Is an Awakened opponent's Iron Territory (a bot's or a player's) slowing this spot?
+local function inOpposingIronTerritory(teamName: string, position: Vector3): boolean
+	return BotService.IsIronTerritoryNear(teamName, position)
+		or services.AbilityService.IsIronTerritoryNear(teamName, position)
+end
+
 -- The speed to move at. Starts or keeps a sprint if the bot wants one and has the stamina.
 local function paceFor(bot: Bot, wantSprint: boolean, carrying: boolean): number
-	local canSprint = BOTS.SprintEnabled and (bot.sprinting or bot.stamina >= STAMINA.MinToStartSprint)
-	bot.sprinting = wantSprint and canSprint and bot.stamina > 0
+	local phantom = isAwakenedWith(bot, "PhantomRun")
+	local canSprint = BOTS.SprintEnabled and (phantom or bot.sprinting or bot.stamina >= STAMINA.MinToStartSprint)
+	bot.sprinting = wantSprint and canSprint and (phantom or bot.stamina > 0)
 	local speed = if bot.sprinting then MOVEMENT.SprintSpeed else MOVEMENT.WalkSpeed
-	return if carrying then speed * MOVEMENT.CarrySpeedMultiplier else speed
+	if phantom then
+		return speed * ULTIMATES.PhantomRun.Params.SpeedMultiplier -- and no slowdown with the ball
+	end
+	if carrying then
+		speed *= MOVEMENT.CarrySpeedMultiplier
+		if inOpposingIronTerritory(bot.teamName, bot.root.Position) then
+			speed *= ULTIMATES.IronTerritory.Params.AuraSlowMultiplier
+		end
+	end
+	return speed
+end
+
+-- With a full meter, Awaken if this is a good moment for the bot's ultimate.
+local function considerAwakening(bot: Bot, t: number, holding: boolean, state: string, presser: boolean, ballPosition: Vector3)
+	if not bot.ultimate or bot.ego < EGO.MeterMax or bot.awakenedUntil > t then
+		return
+	end
+	if services.MatchService.GetPhase() ~= "Playing" then
+		return
+	end
+	local position = bot.root.Position
+	local pressure = math.huge
+	if holding then
+		local _, opponents = everyoneElse(bot)
+		for _, opponent in opponents do
+			pressure = math.min(pressure, BallMath.flat(opponent - position).Magnitude)
+		end
+	end
+	local goal = Vector3.new(-bot.side * PITCH.Length / 2, 0, 0)
+	local situation = {
+		holding = holding,
+		state = state,
+		presser = presser,
+		distanceToGoal = BallMath.flat(goal - position).Magnitude,
+		distanceToBall = BallMath.flat(ballPosition - position).Magnitude,
+		pressure = pressure,
+		fullSeconds = t - (bot.egoFullSince or t),
+	}
+	if BotBrain.shouldAwaken(bot.ultimate, situation, BOTS) then
+		awaken(bot, t)
+	end
 end
 
 -- Every frame: stamina drains while sprinting and comes back after a rest, as for players.
 -- Also drives an ability's burst of speed, which is too short to leave to the think tick.
 local function updateBody(bot: Bot, dt: number, t: number)
+	if bot.awakenedUntil > 0 and t >= bot.awakenedUntil then
+		endAwakening(bot)
+	end
 	local moving = BallMath.flat(bot.root.AssemblyLinearVelocity).Magnitude > 2
-	if bot.sprinting and moving then
+	local freeSprint = isAwakenedWith(bot, "PhantomRun") -- sprinting costs nothing
+	if bot.sprinting and moving and not freeSprint then
 		bot.stamina = math.max(0, bot.stamina - STAMINA.SprintDrainPerSecond * dt)
 		bot.lastSprintAt = t
 		if bot.stamina <= 0 then
@@ -679,6 +872,13 @@ local function shoot(bot: Bot, position: Vector3, t: number): boolean
 	end
 	local charge = rng:NextNumber(BOTS.ShotChargeMin, BOTS.ShotChargeMax)
 	local roll = rng:NextNumber(-1, 1) * BOTS.ShotSpread
+	if isAwakenedWith(bot, "PredatorStrike") then
+		-- Faster and dead straight, as for an Awakened player.
+		local predator = ULTIMATES.PredatorStrike.Params
+		local velocity = BallMath.shotVelocity(aim, SHOT.NeutralAimPitch, charge, roll * predator.SpreadMultiplier, SHOT)
+		local m = predator.ShotSpeedMultiplier
+		return ballService.BotKick(bot, Vector3.new(velocity.X * m, velocity.Y, velocity.Z * m), "Shot", { style = "Predator" })
+	end
 	return ballService.BotKick(bot, BallMath.shotVelocity(aim, SHOT.NeutralAimPitch, charge, roll, SHOT), "Shot")
 end
 
@@ -733,13 +933,13 @@ local function carry(bot: Bot, t: number)
 			local right = Vector3.new(-direction.Z, 0, direction.X)
 			local away = if BallMath.flat(nearest - position):Dot(right) > 0 then -right else right
 			burst(bot, (away + direction * 0.35).Unit, params.SideSpeed, params.Seconds, t)
-			bot.immuneUntil = t + params.ImmunitySeconds
+			bot.immuneUntil = math.max(bot.immuneUntil, t + params.ImmunitySeconds)
 			bot.wrongFootSeconds = params.WrongFootSeconds
 			return
 		elseif tryAbility(bot, "QuickTurn", t) then
 			local params = ABILITIES.QuickTurn.Params
 			burst(bot, direction, params.Speed, params.Seconds, t)
-			bot.immuneUntil = t + params.ImmunitySeconds
+			bot.immuneUntil = math.max(bot.immuneUntil, t + params.ImmunitySeconds)
 			bot.wrongFootSeconds = nil
 			return
 		end
@@ -769,15 +969,16 @@ local function thinkOutfield(bot: Bot, t: number, pressers: { [Bot]: boolean })
 		bot.gotBallAt = t
 	end
 	bot.hadBall = holding
-	if holding then
-		carry(bot, t)
-		return
-	end
 
 	local ball = ballService.GetBall()
 	local ballPosition = ball.Position
 	local owner, ownerRoot = ballService.GetPossession()
 	local state = if owner == nil then "Loose" elseif owner == bot.teamName then "Attack" else "Defend"
+	considerAwakening(bot, t, holding, state, pressers[bot] == true, ballPosition)
+	if holding then
+		carry(bot, t)
+		return
+	end
 	local shape = BotBrain.shapePosition(bot.home, bot.side, ballPosition, state, PITCH, BOTS)
 
 	-- Nobody chases a ball that is dead, in a keeper's hands, or with their own team.
@@ -807,8 +1008,12 @@ local function thinkOutfield(bot: Bot, t: number, pressers: { [Bot]: boolean })
 	local targetPosition = if ownerRoot then ownerRoot.Position else ballPosition
 	moveTowards(bot, targetPosition, paceFor(bot, true, false))
 	local distance = BallMath.flat(targetPosition - bot.root.Position).Magnitude
-	if distance <= BOTS.TackleDistance and t >= bot.tackleReadyAt then
-		bot.tackleReadyAt = t + BOTS.TackleCooldownSeconds
+	local iron = isAwakenedWith(bot, "IronTerritory")
+	local tackleDistance = BOTS.TackleDistance * bot.tackleRangeMultiplier
+	if distance <= tackleDistance and t >= bot.tackleReadyAt then
+		-- Iron Territory: longer reach and almost no wait between tackles.
+		local cooldown = if iron then ULTIMATES.IronTerritory.Params.TackleCooldownSeconds else BOTS.TackleCooldownSeconds
+		bot.tackleReadyAt = t + cooldown
 		if rng:NextNumber() < BOTS.TackleChance then
 			ballService.BotTackle(bot)
 		end
@@ -916,13 +1121,63 @@ function BotService.PlaceAll()
 		bot.humanoid:Move(Vector3.zero)
 		bot.hadBall = false
 		bot.stunnedUntil = 0
-		bot.immuneUntil = 0
+		if not isAwakenedWith(bot, "PhantomRun") then
+			bot.immuneUntil = 0
+		end
 		bot.burstUntil = 0
 		bot.sprinting = false
 		bot.stamina = STAMINA.Max
 		bot.threatSince = nil
 		bot.throwAt = nil
 	end
+end
+
+-- A validated gameplay event by a bot ("Pass", "Tackle", "Goal", ...): fills its EGO meter.
+-- BallService and ScoringService call this with the bot's model name.
+function BotService.Report(modelName: string, event: string)
+	if not BOTS.EgoEnabled then
+		return
+	end
+	for _, bot in bots do
+		if bot.model.Name == modelName then
+			addEgo(bot, event)
+			return
+		end
+	end
+end
+
+-- A new match: empty meters, full stamina, cooldowns cleared.
+function BotService.ResetForMatch()
+	for _, bot in bots do
+		endAwakening(bot)
+		bot.ego = 0
+		bot.egoFullSince = nil
+		table.clear(bot.egoRecent)
+		table.clear(bot.cooldowns)
+		table.clear(bot.retryAt)
+		bot.stamina = STAMINA.Max
+		publishEgo(bot)
+	end
+end
+
+-- Called with AbilityService.EndAllAwakenings: after a goal and at full time.
+function BotService.EndAllAwakenings()
+	for _, bot in bots do
+		endAwakening(bot)
+	end
+end
+
+-- True if a bot on another team has Iron Territory active within its aura of `position`.
+function BotService.IsIronTerritoryNear(teamName: string, position: Vector3): boolean
+	local radius = ULTIMATES.IronTerritory.Params.AuraRadius
+	for _, bot in bots do
+		if bot.teamName ~= teamName and isAwakenedWith(bot, "IronTerritory") then
+			if BallMath.flat(bot.root.Position - position).Magnitude <= radius then
+				return true
+			end
+		end
+	end
+	return false
 end
 
 -- The name shown for a bot ("BOT 7", "GK BOT"), from its model name.

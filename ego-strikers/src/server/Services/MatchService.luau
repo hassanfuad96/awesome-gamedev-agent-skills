@@ -298,6 +298,7 @@ local function startNewMatch()
 		services.EgoService.Reset(player)
 		services.AbilityService.ResetForMatch(player)
 	end
+	services.BotService.ResetForMatch()
 	startCountdown(GameConfig.CountdownSeconds)
 end
 
@@ -305,6 +306,7 @@ local function endMatch()
 	matchRemaining = 0
 	services.BallService.MarkDead()
 	services.AbilityService.EndAllAwakenings()
+	services.BotService.EndAllAwakenings()
 	setPhase("Ended", GameConfig.ResultsSeconds)
 	local results = {}
 	for name, score in scores do
@@ -358,6 +360,7 @@ function MatchService.OnGoal(info)
 		services.GameEventService.Report(info.assist, "Assist")
 	end
 	services.AbilityService.EndAllAwakenings()
+	services.BotService.EndAllAwakenings()
 
 	matchRemaining = math.max(0, phaseEndsAt - now()) -- clock stops during the celebration
 	kickoffTeam = info.concedingTeam

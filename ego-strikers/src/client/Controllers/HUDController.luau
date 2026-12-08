@@ -694,10 +694,12 @@ function HUDController.Start(ctx)
 			showBanner("TOO SLOW", "A keeper may hold the ball for 6 seconds", COLORS.Overcharge, 1.6)
 		end
 	end)
-	AbilityRemote.OnClientEvent:Connect(function(kind: string, userId: any, ultimateId: any)
+	AbilityRemote.OnClientEvent:Connect(function(kind: string, userId: any, ultimateId: any, data: any)
 		if kind == "Awakening" then
 			local ultimate = AbilityConfig.Ultimates[ultimateId]
-			addFeed(`{displayName(userId)} AWAKENED`, if ultimate then ultimate.Color else COLORS.Ego)
+			local isBot = type(data) == "table" and type(data.label) == "string"
+			local team = if isBot and type(data.team) == "string" then `{data.team} ` else ""
+			addFeed(`{if isBot then team .. data.label else displayName(userId)} AWAKENED`, if ultimate then ultimate.Color else COLORS.Ego)
 		end
 	end)
 	RunService.RenderStepped:Connect(update)

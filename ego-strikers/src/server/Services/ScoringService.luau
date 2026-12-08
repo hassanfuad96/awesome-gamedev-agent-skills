@@ -94,6 +94,9 @@ function ScoringService.Step(_dt: number)
 			-- A bot's goal has no credited scorer, but clients still show who it was.
 			local last = touches[#touches]
 			local scorerBot = if last and not last.player and last.teamName == scoringTeam then last.botName else nil
+			if scorerBot then
+				services.BotService.Report(scorerBot, "Goal") -- EGO only; before the phase changes
+			end
 			services.MatchService.OnGoal({
 				scorerBot = scorerBot,
 				scoringTeam = scoringTeam,

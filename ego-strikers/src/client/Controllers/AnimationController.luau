@@ -303,9 +303,12 @@ function AnimationController.Start(_ctx)
 			end
 		end
 	end)
-	AbilityRemote.OnClientEvent:Connect(function(kind: string, userId: any)
+	AbilityRemote.OnClientEvent:Connect(function(kind: string, userId: any, _ultimateId: any, data: any)
 		if kind == "Awakening" and type(userId) == "number" then
 			AnimationController.Play(Players:GetPlayerByUserId(userId), "Awaken")
+			if type(data) == "table" then
+				AnimationController.PlayOn(botCharacter(data.botName), "Awaken")
+			end
 		end
 	end)
 	MatchRemote.OnClientEvent:Connect(function(kind: string, data: any)

@@ -59,6 +59,12 @@ return function(t)
 		end
 	end)
 
+	t.test("bot ultimates exist", function()
+		for role, id in BalanceConfig.Bots.Ultimates do
+			t.truthy(AbilityConfig.Ultimates[id], `{role}: unknown ultimate {id}`)
+		end
+	end)
+
 	t.test("a full match is two full teams", function()
 		t.equal(MatchmakingConfig.FullSize, GameConfig.TeamSize * 2)
 	end)

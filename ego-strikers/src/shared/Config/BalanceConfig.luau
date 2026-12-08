@@ -148,6 +148,22 @@ local BalanceConfig = {
 			Midfielder = table.freeze({ "QuickTurn", "Elastico", "CurveShot" }),
 			Back = table.freeze({ "LightningDash", "QuickTurn" }),
 		}),
+		-- EGO and Awakening. Outfield bots fill an EGO meter from the same events, gains and
+		-- per-minute caps as players (AbilityConfig.Ego) and Awaken for the same 8 seconds
+		-- with the ultimate for their role. Goalkeepers have no meter.
+		EgoEnabled = true,
+		Ultimates = table.freeze({
+			Striker = "PredatorStrike",
+			Midfielder = "PhantomRun",
+			Back = "IronTerritory",
+		}),
+		-- A bot with a full meter waits for a moment that suits its ultimate:
+		PredatorRangeFactor = 1.4, -- Predator Strike: has the ball within ShootRange times this
+		PhantomPressure = 12, -- Phantom Run: has the ball and an opponent is this close...
+		PhantomChaseDistance = 20, -- ...or it is chasing a loose ball at least this far away
+		IronRange = 30, -- Iron Territory: the other team has the ball within this distance
+		AwakenForceAfterSeconds = 25, -- full for this long: use it the next time it is involved
+
 		DashChaseMin = 14, -- dash to a loose ball that is between these distances away
 		DashChaseMax = 45,
 		DashFreeSpace = 16, -- with the ball, dash when no opponent is within this

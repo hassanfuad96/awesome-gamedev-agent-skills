@@ -455,15 +455,39 @@ function AbilityService.GetSpeedMultiplier(player: Player): number
 		local root = services.PlayerService.GetCharacterParts(player)
 		local iron = ULTIMATES.IronTerritory.Params
 		if root then
+			local slowed = false
 			for _, other in opponentsNear(player, root.Position, iron.AuraRadius) do
 				if isAwakenedWith(other, "IronTerritory") then
-					multiplier *= iron.AuraSlowMultiplier
+					slowed = true
 					break
 				end
+			end
+			-- An Awakened bot's Iron Territory does the same.
+			local team = player.Team
+			if not slowed and team and services.BotService.IsIronTerritoryNear(team.Name, root.Position) then
+				slowed = true
+			end
+			if slowed then
+				multiplier *= iron.AuraSlowMultiplier
 			end
 		end
 	end
 	return multiplier
+end
+
+-- True if a player on another team has Iron Territory active within its aura of `position`.
+-- BotService uses this to slow a bot that is carrying the ball.
+function AbilityService.IsIronTerritoryNear(teamName: string, position: Vector3): boolean
+	local radius = ULTIMATES.IronTerritory.Params.AuraRadius
+	for player in states do
+		if player.Team and player.Team.Name ~= teamName and isAwakenedWith(player, "IronTerritory") then
+			local root = services.PlayerService.GetCharacterParts(player)
+			if root and BallMath.flat(root.Position - position).Magnitude <= radius then
+				return true
+			end
+		end
+	end
+	return false
 end
 
 -- Phantom Run: sprint costs nothing and carrying the ball does not slow you down.

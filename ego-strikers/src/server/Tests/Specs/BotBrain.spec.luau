@@ -46,6 +46,52 @@ return function(t)
 		t.near(direction.Magnitude, 1, 1e-4)
 	end)
 
+	t.test("shouldAwaken waits for the right moment", function()
+		local tuning = {
+			ShootRange = 60,
+			PredatorRangeFactor = 1.5,
+			PhantomPressure = 12,
+			PhantomChaseDistance = 20,
+			IronRange = 30,
+			AwakenForceAfterSeconds = 25,
+		}
+		local function situation(changes)
+			local s = {
+				holding = false,
+				state = "Loose",
+				presser = false,
+				distanceToGoal = 150,
+				distanceToBall = 60,
+				pressure = 50,
+				fullSeconds = 0,
+			}
+			for key, value in changes do
+				s[key] = value
+			end
+			return s
+		end
+		local should = BotBrain.shouldAwaken
+
+		t.falsy(should("PredatorStrike", situation({}), tuning))
+		t.falsy(should("PredatorStrike", situation({ holding = true }), tuning), "too far from goal")
+		t.truthy(should("PredatorStrike", situation({ holding = true, distanceToGoal = 85 }), tuning))
+		t.falsy(should("PredatorStrike", situation({ distanceToGoal = 20 }), tuning), "no ball")
+
+		t.truthy(should("PhantomRun", situation({ holding = true, pressure = 8 }), tuning))
+		t.falsy(should("PhantomRun", situation({ holding = true, pressure = 30 }), tuning))
+		t.truthy(should("PhantomRun", situation({ presser = true, distanceToBall = 35 }), tuning))
+		t.falsy(should("PhantomRun", situation({ presser = true, distanceToBall = 5 }), tuning))
+
+		t.truthy(should("IronTerritory", situation({ state = "Defend", distanceToBall = 20 }), tuning))
+		t.falsy(should("IronTerritory", situation({ state = "Defend", distanceToBall = 80 }), tuning))
+		t.falsy(should("IronTerritory", situation({ state = "Attack", distanceToBall = 5 }), tuning))
+
+		-- Waited too long: use it when next involved, whatever the ultimate.
+		t.truthy(should("IronTerritory", situation({ fullSeconds = 30, presser = true }), tuning))
+		t.falsy(should("IronTerritory", situation({ fullSeconds = 30 }), tuning), "not involved")
+		t.falsy(should("Unknown", situation({ holding = true }), tuning))
+	end)
+
 	t.test("nearestIndices", function()
 		local positions = { Vector3.new(10, 0, 0), Vector3.new(2, 0, 0), Vector3.new(5, 0, 0) }
 		local chosen = BotBrain.nearestIndices(Vector3.zero, positions, 2)

@@ -728,8 +728,40 @@ formation role:
 
 A bot does not use an ability every time it could: each chance is a 55% roll
 (`AbilityUseChance`), and if it decides not to, it waits 1.5 s before considering that
-ability again. Like players, bots cannot use abilities in the warm-up. Bots have no EGO
-meter, never Awaken and do not use Field Vision.
+ability again. Like players, bots cannot use abilities in the warm-up. Bots do not use
+Field Vision.
+
+### Bot EGO and Awakening
+
+Outfield bots have an EGO meter that fills exactly as a player's does: the same events and
+gains (pass 3, tackle 5, interception 6, shot on target 5, goal 20), the same per-minute
+caps, only while the match clock runs, and nothing during an Awakening. Goalkeeper bots
+have no meter.
+
+A full meter is spent on an 8-second Awakening with the ultimate for the bot's role:
+
+| Role | Ultimate | Effect on the bot |
+|---|---|---|
+| Strikers | Predator Strike | Shots 30% faster with no spread; collects loose balls from 1.5 studs further. |
+| Midfielders | Phantom Run | 35% faster, free sprinting, no slowdown with the ball, and it cannot be tackled. |
+| Backs | Iron Territory | Tackles reach 60% further with 0.35 s between tries; opposing carriers within 12 studs are slowed 20%. This slows you too. |
+
+**Deciding when.** A bot does not Awaken the moment the meter fills. It waits for a moment
+its ultimate is good for (`BotBrain.shouldAwaken`, unit tested):
+
+- **Predator Strike:** it has the ball and is within about 87 studs of goal, so the shot comes inside the eight seconds.
+- **Phantom Run:** it has the ball and a defender is within 12 studs, or it is chasing a loose ball at least 20 studs away.
+- **Iron Territory:** the other team has the ball within 30 studs.
+- **Any:** if the meter has been full for 25 seconds, it uses it the next time it has the ball or is one of the bots going to it.
+
+An Awakened bot glows in its ultimate's colour, plays the Awakening pose, burst and sound,
+and is announced on the banner and in the feed ("Red BOT 9 AWAKENED"). Awakenings end after
+a goal and at full time, as for players. A player's Iron Territory slows bot carriers, and
+a bot's slows players. Each bot's meter is on its model as the `Ego` attribute.
+
+Settings in `BalanceConfig.Bots`: `EgoEnabled`, `Ultimates` (by role), and the timing
+numbers (`PredatorRangeFactor`, `PhantomPressure`, `PhantomChaseDistance`, `IronRange`,
+`AwakenForceAfterSeconds`).
 
 Settings in `BalanceConfig.Bots`: `SprintEnabled`, `AbilitiesEnabled`, `AbilityUseChance`,
 `Loadouts`, and the trigger distances (`DashChaseMin`, `DashChaseMax`, `DashFreeSpace`,
@@ -814,6 +846,10 @@ Known limits:
 - [ ] Close down a bot with the ball: sometimes it sidesteps (Elastico) and your tackle misses and leaves you stuck for a second.
 - [ ] A bot far from a loose ball sometimes dashes (blue trail).
 - [ ] In the warm-up before a match starts, bots use no abilities.
+- [ ] Select a bot in `Workspace.Bots` during a match: its `Ego` attribute rises as it passes, tackles and shoots.
+- [ ] After a few minutes a bot Awakens: it glows, the banner and feed name it, and it lasts 8 seconds.
+- [ ] An Awakened midfielder (blue glow) cannot be tackled; near an Awakened back (orange glow) you move slower with the ball.
+- [ ] To test quickly, set `EGO.Gains.Pass` high in `AbilityConfig` for one run so meters fill in seconds.
 - [ ] Play alone: both teams line up with 11 (you, nine numbered bots and a `GK BOT` on yours).
 - [ ] After kickoff the nearest bots go to the ball and the rest keep their shape.
 - [ ] A bot with the ball dribbles towards the other goal, passes when you close it down, and shoots near the box.
@@ -861,8 +897,7 @@ ones to try in playtests:
 
 - **Goalkeeper follow-ups:** a way to choose who plays in goal, penalties, goal kicks and
   corners.
-- **Bot follow-ups:** uploaded shirt textures and hair accessories, EGO and Awakening for
-  bots, difficulty levels, off-the-ball runs, and reduced rewards for matches against bots.
+- **Bot follow-ups:** uploaded shirt textures and hair accessories, difficulty levels, off-the-ball runs, and reduced rewards for matches against bots.
 - **Phase 2 follow-ups:** parties, skill-based matching, region preference, a penalty for
   abandoning, and restoring the EGO meter on rejoin.
 - **Phase 3 follow-ups:** sounds, Awakening animations, 2 or 3 more abilities after the first
