@@ -543,6 +543,7 @@ src/
 │       ├── AbilityService      loadouts, abilities, cooldowns, Awakening, ultimate modifiers
 │       ├── ScoringService      goal-line check, scorer/assist credit
 │       ├── MatchService        teams, slots, phases, timer, score, kickoffs
+│       ├── KeeperBotService    AI goalkeepers for teams with no human in goal
 │       ├── GameEventService    one entry point for gameplay events (feeds EGO and the ledger)
 │       ├── DataService         session-locked profiles, autosave, release on leave
 │       ├── ProgressionService  match ledger, rewards, unlocks, shop, cosmetics
@@ -620,12 +621,50 @@ Everything below is decided on the server (`BallService`); numbers are in
 | Leaving the box | Carrying the ball out of the penalty area puts it down at the keeper's feet, where it can be tackled. |
 | Back-pass | A deliberate pass from a teammate cannot be picked up with the hands; the keeper controls it with their feet. Turn off with `BackPassRule = false`. |
 
-The keeper slot is the last one to fill, so a match with fewer than 11 on a team has no
-goalkeeper. To try the rules alone in Studio, set `StudioPlayAsGoalkeeper = true` in
-`src/shared/Config/DebugConfig.luau`: the first player on each team becomes the keeper.
+The keeper slot is the last one to fill, so a team with fewer than 11 players has no human
+goalkeeper and gets an AI one (below). To play in goal yourself in Studio, set
+`StudioPlayAsGoalkeeper = true` in `src/shared/Config/DebugConfig.luau`: the first player on
+each team becomes the keeper, and that team's bot leaves.
 
-Not included: penalties, goal kicks, corners and throw-ins (the pitch is still walled), fouls
-for handling outside the box (the keeper simply cannot use hands there), and AI keepers.
+Not included: penalties, goal kicks, corners and throw-ins (the pitch is still walled), and
+fouls for handling outside the box (the keeper simply cannot use hands there).
+
+### AI goalkeepers
+
+A team with nobody in the goalkeeper slot gets a bot, marked `GK BOT`, in a yellow-tinted
+shirt with white gloves. It leaves within half a second of a human taking the slot and
+returns if they go. With `FillEmptyTeams = true` (the default) an empty team's goal is
+guarded too, so you can practise shooting alone.
+
+| Behaviour | Detail |
+|---|---|
+| Positioning | Stands on the line between the ball and the middle of the goal, 8 studs out, and comes out up to 16 studs as the ball gets close. Never leaves the space between the posts. |
+| Shots | After a 0.22 s reaction delay it runs across to where the shot is heading (24 studs/s, a little slower than a sprinting player) and dives if the ball is about to pass out of reach. |
+| Catch and parry | The same limits as a human keeper: 5.5 studs of reach (10 while diving), catches under 95 studs/s, parries anything faster. |
+| Loose balls | Runs out to a slow ball anywhere in its own box and picks it up. |
+| Distribution | Holds for 1.2 to 2.4 s, then throws to the teammate with the most space within 150 studs. If nobody is free it kicks long. |
+| Back-passes | Bots pick up passes from teammates (they cannot play with their feet). |
+
+Bots are safe in the same ways as human keepers: a ball in a bot's hands cannot be tackled
+or scored. They earn and are credited with nothing: a bot's save shows in the feed, but
+there is no scorer or assist for anything that follows a bot's throw.
+
+`KeeperBotService` moves the bots; the decisions are pure functions in
+`src/shared/Util/KeeperBrain.luau` (unit tested); `BallService` decides what a bot catches.
+Tuning is in `BalanceConfig.GoalkeeperBot`. To make bots easier to beat, raise
+`ReactionSeconds` or lower `SprintSpeed`; to turn them off, set `Enabled = false`.
+
+The bot is a plain block figure with no animation: a dive is a burst of speed, not a pose.
+
+### AI goalkeeper test checklist
+
+- [ ] Play alone: a `GK BOT` stands in each goal and shifts sideways as you carry the ball across the pitch.
+- [ ] A slow shot straight at the bot is caught, held for a moment, then kicked long (or thrown to a teammate in a 2-player test).
+- [ ] A full-charge shot at the bot is parried and shows "SAVE  Red keeper" in the feed.
+- [ ] A hard shot into the far corner from close range scores.
+- [ ] Roll the ball slowly into the box: the bot comes out and picks it up. You cannot tackle it from the bot's hands.
+- [ ] Set `StudioPlayAsGoalkeeper = true`: your team's bot is gone and you are `GK`.
+- [ ] The stats overlay (K) still shows a server step under 1 ms.
 
 ### Goalkeeper test checklist
 
@@ -671,8 +710,8 @@ ones to try in playtests:
 - **Phase 6 follow-ups:** tune `SecurityConfig` with real players and then enable kicking,
   bots for testing a full 11v11 alone, automated tests for the services, and analytics.
 
-- **Goalkeeper follow-ups:** AI keepers for short-handed teams, a way to choose who plays in
-  goal, penalties, goal kicks and corners.
+- **Goalkeeper follow-ups:** a way to choose who plays in goal, a proper character model and
+  dive animation for the AI keeper, AI outfield players, penalties, goal kicks and corners.
 - **Phase 2 follow-ups:** parties, skill-based matching, region preference, a penalty for
   abandoning, and restoring the EGO meter on rejoin.
 - **Phase 3 follow-ups:** sounds, Awakening animations, 2 or 3 more abilities after the first

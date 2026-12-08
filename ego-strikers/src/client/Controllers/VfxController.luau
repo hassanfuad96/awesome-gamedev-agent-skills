@@ -302,7 +302,15 @@ end
 local function onAction(kind: string, userId: number, data: any)
 	local player = Players:GetPlayerByUserId(userId)
 	local root = rootOf(player)
-	if not root or type(data) ~= "table" then
+	if type(data) ~= "table" then
+		return
+	end
+	if not root then
+		-- An AI goalkeeper: no player to look up, so draw at the ball.
+		local ballPosition = context.Ball.GetVisualBallPosition()
+		if kind == "Save" and data.bot and ballPosition then
+			sparks(ballPosition, WHITE, if data.parry then 22 else 10, if data.parry then 30 else 14)
+		end
 		return
 	end
 	if kind == "Kick" then

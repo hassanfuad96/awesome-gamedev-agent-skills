@@ -44,6 +44,7 @@ checklists are in the README; run them in this order:
 
 1. Sprint 001 checklist (ball, passing, shooting, tackling, goals, match flow)
 1. Goalkeeper checklist (README "Goalkeepers"; set `StudioPlayAsGoalkeeper = true` first)
+1. AI goalkeeper checklist (README "AI goalkeepers"; works alone)
 2. Phase 3 checklist (loadouts, abilities, EGO, Awakening)
 3. Phase 4 checklist (saving, rewards, shop, leaderboards) in a published test place
 4. Phase 5 checklist (animations, sound, effects, results, settings)

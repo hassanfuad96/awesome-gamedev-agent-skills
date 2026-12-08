@@ -18,6 +18,10 @@
 --   * may not handle a pass from a teammate (back-pass rule)
 -- The ball's "HandHeld" attribute tells clients when it is in a keeper's hands.
 --
+-- AI goalkeepers (KeeperBotService) are not players, so they are never the `carrier`.
+-- When one catches the ball it becomes the `botHolder`: the ball is hand-held with
+-- CarrierUserId 0, nobody can tackle it, and the bot service throws it with BotThrow.
+--
 -- EGO events detected here: completed pass, interception, beating a defender while
 -- dribbling, shot on target and clean tackle (see AbilityConfig.Ego).
 
@@ -63,6 +67,18 @@ local tackleReadyAt: { [Player]: number } = {}
 local handHeld = false -- the carrier is a keeper holding the ball in their hands
 local handHeldSince = 0
 local diveUntil: { [Player]: number } = {}
+
+-- An AI goalkeeper, as KeeperBotService describes it.
+export type BotKeeper = {
+	model: Model,
+	root: BasePart,
+	humanoid: Humanoid,
+	teamName: string,
+	side: number,
+	diveUntil: number,
+	noCatchUntil: number,
+}
+local botHolder: BotKeeper? = nil
 
 -- The most recent kick, for pass / interception / shot-on-target credit.
 type KickRecord = { player: Player, teamName: string?, kind: string, time: number, onTargetAwarded: boolean }
@@ -220,9 +236,10 @@ local function gainPossession(player: Player)
 end
 
 local function release()
-	if not carrier then
+	if not carrier and not botHolder then
 		return
 	end
+	botHolder = nil
 	setCarrier(nil)
 	align.Enabled = false
 	ball.CanCollide = true
@@ -513,6 +530,61 @@ local function updateHeld()
 	end
 end
 
+local function updateBotHeld()
+	local bot = botHolder :: BotKeeper
+	if not playEnabled or bot.model.Parent == nil or bot.humanoid.Health <= 0 then
+		release()
+		return
+	end
+	align.Position = BallMath.handHoldPoint(bot.root.CFrame, bot.root.Size, bot.humanoid.HipHeight, KEEPER)
+	ball.AssemblyAngularVelocity = Vector3.zero
+end
+
+-- Too hard to hold: push the ball away from goal and to one side.
+local function parryAway(side: number, speed: number)
+	local away = Vector3.new(-side, 0, 0)
+	local lateral = Vector3.new(0, 0, if rng:NextNumber() < 0.5 then -1 else 1)
+	local direction = (away + lateral * rng:NextNumber(0.4, 1)).Unit
+	ball.AssemblyLinearVelocity = direction * speed * KEEPER.ParrySpeedKeep + Vector3.new(0, KEEPER.ParryLoft, 0)
+	curve = nil
+	ball:SetAttribute("ShotStyle", "")
+	lastKick = nil
+end
+
+-- An AI goalkeeper reached the ball: parry it or hold it.
+local function botSave(bot: BotKeeper, speed: number, kickRecord: KickRecord?, recentKick: boolean)
+	local facedShot = recentKick
+		and kickRecord ~= nil
+		and kickRecord.kind == "Shot"
+		and kickRecord.teamName ~= bot.teamName
+	if facedShot and kickRecord and not kickRecord.onTargetAwarded and kickRecord.player.Parent ~= nil then
+		kickRecord.onTargetAwarded = true
+		services.GameEventService.Report(kickRecord.player, "ShotOnTarget")
+	end
+	if speed > KEEPER.CatchMaxSpeed then
+		parryAway(bot.side, speed)
+		bot.noCatchUntil = now() + KEEPER.ParryNoCatchSeconds
+		BallRemote:FireAllClients("Action", "Save", 0, { parry = true, bot = true, team = bot.teamName })
+		return
+	end
+	lastKick = nil
+	curve = nil
+	ball:SetAttribute("ShotStyle", "")
+	table.clear(challengers)
+	table.clear(beaten)
+	table.clear(touchHistory) -- a bot cannot be credited, so nobody is for what it does next
+	setCarrier(nil)
+	botHolder = bot
+	setHandHeld(true)
+	ball.CanCollide = false
+	align.Position = ball.Position
+	align.Enabled = true
+	ball.AssemblyLinearVelocity = Vector3.zero
+	if facedShot then
+		BallRemote:FireAllClients("Action", "Save", 0, { parry = false, bot = true, team = bot.teamName })
+	end
+end
+
 local function applyDrag(dt: number)
 	local velocity = ball.AssemblyLinearVelocity
 	local grounded = ball.Position.Y <= PITCH.FloorY + RADIUS + 0.35 and math.abs(velocity.Y) < 4
@@ -582,6 +654,29 @@ local function tryPickup()
 			bestUsesHands = hands
 		end
 	end
+	-- AI goalkeepers: hands only, and only in their own box. They take back-passes too,
+	-- because they cannot play with their feet.
+	local bestBot: BotKeeper? = nil
+	for _, bot in services.KeeperBotService.GetBots() do
+		if t < bot.noCatchUntil or not BallMath.insidePenaltyArea(bot.root.Position, bot.side, PITCH) then
+			continue
+		end
+		local feetY = BallMath.groundY(bot.root.CFrame, bot.root.Size, bot.humanoid.HipHeight)
+		if ballPosition.Y - feetY > KEEPER.CatchMaxHeight then
+			continue
+		end
+		local reach = KEEPER.CatchRadius + (if t < bot.diveUntil then KEEPER.DiveReachBonus else 0)
+		local score = BallMath.flat(ballPosition - bot.root.Position).Magnitude / reach
+		if score < bestScore then
+			bestBot = bot
+			bestScore = score
+		end
+	end
+	if bestBot then
+		botSave(bestBot, speed, kickRecord, recentKick)
+		return
+	end
+
 	if not best then
 		return
 	end
@@ -605,15 +700,7 @@ local function tryPickup()
 	end
 
 	if speed > KEEPER.CatchMaxSpeed then
-		-- Too hard to hold: push it away from goal and to one side.
-		local side = services.MatchService.GetTeamSide(keeper) or 1
-		local away = Vector3.new(-side, 0, 0)
-		local lateral = Vector3.new(0, 0, if rng:NextNumber() < 0.5 then -1 else 1)
-		local direction = (away + lateral * rng:NextNumber(0.4, 1)).Unit
-		ball.AssemblyLinearVelocity = direction * speed * KEEPER.ParrySpeedKeep + Vector3.new(0, KEEPER.ParryLoft, 0)
-		curve = nil
-		ball:SetAttribute("ShotStyle", "")
-		lastKick = nil
+		parryAway(services.MatchService.GetTeamSide(keeper) or 1, speed)
 		recordTouch(keeper)
 		kickImmunityUntil[keeper] = t + KEEPER.ParryNoCatchSeconds
 		BallRemote:FireAllClients("Action", "Save", keeper.UserId, { parry = true })
@@ -704,6 +791,8 @@ end
 function BallService.Step(dt: number)
 	if carrier then
 		updateHeld()
+	elseif botHolder then
+		updateBotHeld()
 	else
 		applyDrag(dt)
 		applyCurve(dt)
@@ -739,6 +828,29 @@ end
 -- True while a goalkeeper is holding the ball in their hands.
 function BallService.IsHandHeld(): boolean
 	return handHeld
+end
+
+-- True while this AI goalkeeper is holding the ball.
+function BallService.IsBotHolding(bot: BotKeeper): boolean
+	return botHolder == bot
+end
+
+-- An AI goalkeeper throws or kicks the ball out of its hands. Nobody gets pass credit.
+function BallService.BotThrow(bot: BotKeeper, velocity: Vector3): boolean
+	if botHolder ~= bot or not live or not playEnabled or not BallMath.isFiniteVector(velocity) then
+		return false
+	end
+	release()
+	ball.CFrame = CFrame.new(clampInsideArena(ball.Position))
+	ball.AssemblyLinearVelocity = velocity
+	ball.AssemblyAngularVelocity = BallMath.rollingAngularVelocity(velocity, RADIUS)
+	bot.noCatchUntil = now() + BalanceConfig.GoalkeeperBot.NoCatchAfterReleaseSeconds
+	lastKick = nil
+	BallRemote:FireAllClients("Action", "Kick", 0, {
+		kind = "Pass",
+		power = math.clamp(velocity.Magnitude / SHOT.MaxSpeed, 0, 1),
+	})
+	return true
 end
 
 function BallService.IsLive(): boolean

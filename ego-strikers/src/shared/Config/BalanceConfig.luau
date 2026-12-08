@@ -121,6 +121,40 @@ local BalanceConfig = {
 		BackPassRule = true,
 	}),
 
+	-- AI goalkeepers, for a team with no human in goal. They use the Goalkeeper numbers
+	-- above for reach, parrying and diving; these control how they move and decide.
+	-- To make them easier to beat: raise ReactionSeconds or lower SprintSpeed.
+	GoalkeeperBot = table.freeze({
+		Enabled = true,
+		FillEmptyTeams = true, -- also guard the goal of a team with no players (solo practice)
+		WalkSpeed = 16,
+		SprintSpeed = 24, -- a little slower than a sprinting player (26)
+		ReactionSeconds = 0.22, -- delay before reacting to a shot
+		-- Positioning: studs off the goal line, on the line between goal and ball.
+		RestOut = 8,
+		CloseRange = 70, -- nearer than this, come out by CloseOutFraction of the distance
+		CloseOutFraction = 0.25,
+		MinOut = 4,
+		MaxOut = 16,
+		LineMargin = 2,
+		ArriveDistance = 0.6,
+		-- A ball moving at the goal faster than ThreatSpeed, arriving within ThreatSeconds
+		-- and no more than ThreatMargin outside a post, is treated as a shot.
+		ThreatSpeed = 18,
+		ThreatSeconds = 1.6,
+		ThreatMargin = 5,
+		DiveLeadSeconds = 0.45, -- dive when the ball is this close and out of reach
+		CollectSpeed = 32, -- run out to a loose ball in the box that is slower than this
+		-- Distribution.
+		HoldMinSeconds = 1.2,
+		HoldMaxSeconds = 2.4,
+		ThrowRange = 150,
+		ThrowMinSpace = 12, -- only throw to a teammate with this much room
+		ClearSpeed = 95, -- nobody free: kick it long
+		ClearLoft = 34,
+		NoCatchAfterReleaseSeconds = 1,
+	}),
+
 	Network = table.freeze({
 		-- Token bucket per player per remote.
 		BucketCapacity = 12,

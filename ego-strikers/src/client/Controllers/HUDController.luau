@@ -673,6 +673,15 @@ function HUDController.Start(ctx)
 		end
 		if action == "Tackle" and data.success then
 			addFeed(`{displayName(userId)} won the ball from {displayName(data.victim)}`, playerColor(userId))
+		elseif action == "Save" and data.bot then
+			local team = if type(data.team) == "string" then data.team else ""
+			local info = nil
+			for _, candidate in GameConfig.Teams do
+				if candidate.Name == team then
+					info = candidate
+				end
+			end
+			addFeed(`SAVE  {team} keeper`, if info then info.Color.Color else COLORS.Charge)
 		elseif action == "Save" then
 			addFeed(`SAVE  {displayName(userId)}`, playerColor(userId))
 		elseif action == "HoldExpired" and userId == localPlayer.UserId then
