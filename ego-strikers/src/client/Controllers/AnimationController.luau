@@ -153,6 +153,18 @@ function poses.Dive(t: number): Pose
 	}
 end
 
+function poses.Header(t: number): Pose
+	local back = bump(t, 0, 0.5)
+	local snap = ramp(t, 0.35, 0.55) * (1 - ramp(t, 0.75, 1))
+	return {
+		-- Lean back, then snap the head and chest forward through the ball.
+		Waist = rot(14 * back - 32 * snap, 0, 0),
+		Neck = rot(12 * back - 30 * snap, 0, 0),
+		RightShoulder = rot(-35 * snap, 0, 35 * back),
+		LeftShoulder = rot(-35 * snap, 0, -35 * back),
+	}
+end
+
 -- Held for as long as a keeper has the ball in their hands.
 local HOLD_POSE: Pose = {
 	RightShoulder = rot(80, 0, -18),
@@ -283,7 +295,9 @@ function AnimationController.Start(_ctx)
 		local character = if player then player.Character else botCharacter(data.botName)
 		if action == "Kick" then
 			local power = if type(data.power) == "number" then data.power else 0.5
-			if data.kind == "Pass" then
+			if data.kind == "Header" then
+				AnimationController.PlayOn(character, "Header")
+			elseif data.kind == "Pass" then
 				AnimationController.PlayOn(character, "Pass")
 			elseif power >= AnimationConfig.PowerKickThreshold then
 				AnimationController.PlayOn(character, "PowerKick")

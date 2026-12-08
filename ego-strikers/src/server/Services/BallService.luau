@@ -43,6 +43,7 @@ local SHOT = BalanceConfig.Shot
 local PASS = BalanceConfig.Pass
 local TACKLE = BalanceConfig.Tackle
 local KEEPER = BalanceConfig.Goalkeeper
+local HEADER = BalanceConfig.Header
 local PITCH = GameConfig.Pitch
 local RADIUS = BALL.Diameter / 2
 local TOUCH_HISTORY_SIZE = 8
@@ -63,6 +64,7 @@ local rng = Random.new()
 local touchHistory: { Touch } = {}
 local kickImmunityUntil: { [Player]: number } = {}
 local noPickupUntil: { [Player]: number } = {}
+local headerReadyAt: { [Player]: number } = {}
 local chargeStartedAt: { [Player]: number } = {}
 local tackleReadyAt: { [Player]: number } = {}
 
@@ -276,10 +278,17 @@ end
 
 -- Launch the ball from the carrier's feet on the side they are kicking towards.
 -- kind: "Pass" or "Shot" (for EGO credit). style: visual style replicated to clients.
+local function onGrass(position: Vector3): Vector3
+	return Vector3.new(position.X, PITCH.FloorY + RADIUS, position.Z)
+end
+
 local function kick(player: Player, root: BasePart, humanoid: Humanoid, velocity: Vector3, kind: string, style: string?)
 	local direction = BallMath.flatUnit(velocity) or BallMath.flatUnit(root.CFrame.LookVector) or Vector3.zAxis
 	local facing = CFrame.lookAt(root.Position, root.Position + direction)
 	local start = BallMath.dribblePoint(facing, root.Size, humanoid.HipHeight, Vector3.zero, RADIUS, BALL)
+	if not handHeld then
+		start = onGrass(start) -- kicked from the ground even if the kicker is in the air
+	end
 	release()
 	ball.CFrame = CFrame.new(clampInsideArena(start))
 	ball.AssemblyLinearVelocity = velocity
@@ -323,6 +332,75 @@ end
 
 -- Request handlers ---------------------------------------------------------------------------
 
+-- A header: the shoot or pass button with a loose ball in the air by the player's head.
+-- Returns true if the ball was headed.
+local function tryHeader(player: Player, aim: Vector3, asPass: boolean): boolean
+	if not HEADER.Enabled or not live or not playEnabled or not player.Team then
+		return false
+	end
+	if carrier ~= nil or botHolder ~= nil or handHeld then
+		return false
+	end
+	local t = now()
+	if t < (headerReadyAt[player] or 0) then
+		return false
+	end
+	local root, humanoid = services.PlayerService.GetCharacterParts(player)
+	if not root or not humanoid then
+		return false
+	end
+	local ballPosition = ball.Position
+	local feetY = BallMath.groundY(root.CFrame, root.Size, humanoid.HipHeight)
+	if ballPosition.Y - feetY < HEADER.MinBallHeight then
+		return false
+	end
+	local head = root.Position + Vector3.new(0, HEADER.HeadHeight, 0)
+	if (ballPosition - head).Magnitude > HEADER.Reach then
+		return false
+	end
+	headerReadyAt[player] = t + HEADER.CooldownSeconds
+
+	local aimFlat = BallMath.flatUnit(aim) or BallMath.flatUnit(root.CFrame.LookVector) or Vector3.new(0, 0, -1)
+	local velocity
+	if asPass then
+		local tuning = table.clone(PASS)
+		tuning.MinSpeed *= HEADER.PassSpeedMultiplier
+		tuning.MaxSpeed *= HEADER.PassSpeedMultiplier
+		tuning.Loft = HEADER.PassLoft
+		local target = BallMath.choosePassTarget(ballPosition, aimFlat, teammatesOf(player), tuning)
+		if target then
+			velocity = BallMath.passVelocity(ballPosition, target.position, target.velocity, tuning)
+		else
+			velocity = aimFlat * PASS.NoTargetSpeed * HEADER.PassSpeedMultiplier + Vector3.new(0, HEADER.PassLoft, 0)
+		end
+	else
+		local speed = HEADER.ShotSpeed
+		if humanoid.FloorMaterial == Enum.Material.Air then
+			speed *= HEADER.JumpSpeedBonus
+		end
+		velocity = aimFlat * speed + Vector3.new(0, HEADER.ShotLoft + math.clamp(aim.Y, -1, 1) * HEADER.AimLoft, 0)
+	end
+
+	ball.AssemblyLinearVelocity = velocity
+	ball.AssemblyAngularVelocity = BallMath.rollingAngularVelocity(velocity, RADIUS)
+	kickImmunityUntil[player] = t + BALL.KickerImmunitySeconds
+	curve = nil
+	ball:SetAttribute("ShotStyle", "")
+	recordTouch(player)
+	lastKick = {
+		player = player,
+		teamName = teamName(player),
+		kind = if asPass then "Pass" else "Shot",
+		time = t,
+		onTargetAwarded = false,
+	}
+	BallRemote:FireAllClients("Action", "Kick", player.UserId, {
+		kind = "Header",
+		power = math.clamp(velocity.Magnitude / SHOT.MaxSpeed, 0, 1),
+	})
+	return true
+end
+
 local function onChargeStart(player: Player)
 	if carrier == player then
 		chargeStartedAt[player] = now()
@@ -332,7 +410,11 @@ end
 local function onShoot(player: Player, aim: Vector3)
 	local startedAt = chargeStartedAt[player]
 	chargeStartedAt[player] = nil
-	if carrier ~= player or not live or not playEnabled then
+	if carrier ~= player then
+		tryHeader(player, aim, false)
+		return
+	end
+	if not live or not playEnabled then
 		return
 	end
 	local root, humanoid = services.PlayerService.GetCharacterParts(player)
@@ -365,7 +447,11 @@ local function onShoot(player: Player, aim: Vector3)
 end
 
 local function onPass(player: Player, aim: Vector3)
-	if carrier ~= player or not live or not playEnabled then
+	if carrier ~= player then
+		tryHeader(player, aim, true)
+		return
+	end
+	if not live or not playEnabled then
 		return
 	end
 	local root, humanoid = services.PlayerService.GetCharacterParts(player)
@@ -568,7 +654,8 @@ local function updateHeld()
 		RADIUS,
 		BALL
 	)
-	align.Position = target
+	-- The ball stays on the grass when its carrier jumps.
+	align.Position = onGrass(target)
 	ball.AssemblyAngularVelocity = BallMath.rollingAngularVelocity(root.AssemblyLinearVelocity, RADIUS)
 
 	-- Dribble credit: an opponent who closed you down and is now behind you, at a distance.
@@ -912,6 +999,7 @@ function BallService.Start()
 		end
 		kickImmunityUntil[player] = nil
 		noPickupUntil[player] = nil
+		headerReadyAt[player] = nil
 		chargeStartedAt[player] = nil
 		tackleReadyAt[player] = nil
 		diveUntil[player] = nil

@@ -319,6 +319,7 @@ local function build()
 			Pass = touchButton(pad, "Pass", "PASS", 80, UDim2.fromOffset(80, 210), COLORS.White),
 			Tackle = touchButton(pad, "Tackle", "TACKLE", 80, UDim2.fromOffset(200, 72), COLORS.Red),
 			Sprint = touchButton(pad, "Sprint", "SPRINT", 68, UDim2.fromOffset(92, 118), COLORS.Charge),
+			Jump = touchButton(pad, "Jump", "JUMP", 64, UDim2.fromOffset(112, 40), COLORS.White),
 			BallCam = touchButton(gui, "BallCam", "BALL CAM", 58, UDim2.new(1, -46, 0, 104), COLORS.White),
 		}
 		pad.Parent = gui

@@ -19,6 +19,7 @@ local BalanceConfig = require(Shared.Config.BalanceConfig)
 local BallMath = require(Shared.Util.BallMath)
 
 local BALL = BalanceConfig.Ball
+local FLOOR_Y = require(Shared.Config.GameConfig).Pitch.FloorY
 local RADIUS = BALL.Diameter / 2
 local BLEND_SECONDS = 0.12
 local KEEPER = BalanceConfig.Goalkeeper
@@ -153,6 +154,10 @@ local function onRender(dt: number)
 			local target = if inHands
 				then BallMath.handHoldPoint(root.CFrame, root.Size, humanoid.HipHeight, KEEPER)
 				else BallMath.dribblePoint(root.CFrame, root.Size, humanoid.HipHeight, root.AssemblyLinearVelocity, RADIUS, BALL)
+			if not inHands then
+				-- The ball stays on the grass when you jump.
+				target = Vector3.new(target.X, FLOOR_Y + RADIUS, target.Z)
+			end
 			local spin = proxy.CFrame.Rotation
 			local roll = BallMath.rollingAngularVelocity(root.AssemblyLinearVelocity, RADIUS) * dt
 			if not inHands and roll.Magnitude > 1e-5 then

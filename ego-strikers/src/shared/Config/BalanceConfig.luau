@@ -60,6 +60,23 @@ local BalanceConfig = {
 		OverchargeLoft = 20,
 	}),
 
+	-- Headers. A loose ball in the air near a player's head can be headed with the shoot
+	-- button (at goal, where the camera aims) or the pass button (to a teammate). Jump
+	-- (Space / A / JUMP) to reach higher balls. Bots do not head the ball.
+	Header = table.freeze({
+		Enabled = true,
+		HeadHeight = 2, -- head centre above the middle of the character
+		Reach = 3.8, -- ball centre to head centre
+		MinBallHeight = 3.6, -- ball centre above the feet; lower balls are played with the feet
+		ShotSpeed = 74,
+		JumpSpeedBonus = 1.15, -- a header in the air is harder
+		ShotLoft = 2,
+		AimLoft = 14, -- looking up or down with the camera lifts or drops the header
+		PassSpeedMultiplier = 0.85,
+		PassLoft = 8,
+		CooldownSeconds = 0.5,
+	}),
+
 	Pass = table.freeze({
 		MinSpeed = 50,
 		MaxSpeed = 100,

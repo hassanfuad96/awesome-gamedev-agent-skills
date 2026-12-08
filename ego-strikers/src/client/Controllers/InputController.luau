@@ -25,6 +25,7 @@ local MatchState = ReplicatedStorage:WaitForChild("MatchState")
 local SHOT = BalanceConfig.Shot
 local TACKLE = BalanceConfig.Tackle
 local KEEPER = BalanceConfig.Goalkeeper
+local HEADER = BalanceConfig.Header
 
 local localPlayer = Players.LocalPlayer
 
@@ -72,8 +73,44 @@ function InputController.IsSprintToggled(): boolean
 	return sprintToggled
 end
 
+-- A header is asked for when the ball is loose, in the air and near the local player's
+-- head. The reach here is generous; the server makes the real check.
+local headerReadyAt = 0
+
+local function tryHeader(action: string)
+	if not HEADER.Enabled or os.clock() < headerReadyAt then
+		return
+	end
+	local root = rootPart()
+	local ball = context.Ball.GetBall()
+	if not root or not ball then
+		return
+	end
+	if (ball:GetAttribute("CarrierUserId") or 0) ~= 0 or (ball:GetAttribute("CarrierBot") or "") ~= "" then
+		return
+	end
+	local head = root.Position + Vector3.new(0, HEADER.HeadHeight, 0)
+	if ball.Position.Y < root.Position.Y or (ball.Position - head).Magnitude > HEADER.Reach + 3 then
+		return
+	end
+	headerReadyAt = os.clock() + HEADER.CooldownSeconds
+	BallRemote:FireServer(action, context.Camera.GetAimDirection())
+end
+
+local function jump()
+	local character = localPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.Jump = true
+	end
+end
+
 local function beginShoot()
-	if charging or not context.Ball.LocalPlayerHasBall() then
+	if not charging and not context.Ball.LocalPlayerHasBall() then
+		tryHeader("Shoot")
+		return
+	end
+	if charging then
 		return
 	end
 	charging = true
@@ -93,6 +130,8 @@ local function pass()
 	if context.Ball.LocalPlayerHasBall() then
 		charging = false
 		BallRemote:FireServer("Pass", context.Camera.GetAimDirection())
+	else
+		tryHeader("Pass")
 	end
 end
 
@@ -226,6 +265,21 @@ function InputController.Start(ctx)
 		bindTapButton(buttons.Pass, pass)
 		bindTapButton(buttons.Tackle, tackle)
 		bindTapButton(buttons.Sprint, InputController.ToggleSprint)
+		bindTapButton(buttons.Jump, jump)
+		-- Roblox's own jump button sits under these buttons, so it is hidden.
+		task.spawn(function()
+			local touchGui = localPlayer:WaitForChild("PlayerGui"):WaitForChild("TouchGui", 15)
+			local frame = touchGui and touchGui:WaitForChild("TouchControlFrame", 15)
+			local jumpButton = frame and frame:WaitForChild("JumpButton", 15)
+			if jumpButton and jumpButton:IsA("GuiObject") then
+				jumpButton.Visible = false
+				jumpButton:GetPropertyChangedSignal("Visible"):Connect(function()
+					if jumpButton.Visible then
+						jumpButton.Visible = false
+					end
+				end)
+			end
+		end)
 		bindTapButton(buttons.BallCam, context.Camera.ToggleBallCam)
 	end
 

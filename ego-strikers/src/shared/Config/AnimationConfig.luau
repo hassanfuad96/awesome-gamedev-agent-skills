@@ -20,6 +20,7 @@ local AnimationConfig = {
 		Celebrate = action(2.4),
 		Awaken = action(1.1),
 		Dive = action(0.7),
+		Header = action(0.4),
 	}),
 	-- Bots are not players, so the server plays their idle and run animations itself. These
 	-- are Roblox's standard R15 animations, which play in any experience. Replace them with

@@ -78,6 +78,8 @@ source, run it again and reopen the file. Rojo's live sync is better for day-to-
 | Goalkeeper in own box: dive | R | B | DIVE |
 | Goalkeeper holding the ball: throw / punt | E / Left mouse or F | X / R2 | THROW / PUNT |
 | Sprint | Hold Left Shift | L2 | SPRINT (toggle) |
+| Jump | Space | A | JUMP |
+| Header (ball in the air by your head) | Left mouse or F (at goal) / E (to a teammate) | R2 / X | SHOOT / PASS |
 | Ball cam | C | Y | BALL CAM |
 | Ability slots 1-4 | Q / Z / X / V | L1 / R1 / D-pad left / D-pad right | Ability tiles |
 | EGO Awakening | G | R3 | EGO tile |
@@ -88,7 +90,8 @@ source, run it again and reopen the file. Rojo's live sync is better for day-to-
 | Stats overlay (FPS, ping, server step) | K | (none) | (none) |
 | Show or hide the radar | N | (none) | (none) |
 
-Jumping is turned off (`CharacterJumpHeight = 0`), which also hides the mobile jump button.
+Jump height is 7.2 studs (`CharacterJumpHeight` in `default.project.json`). On touch screens
+Roblox's own jump button is hidden and a JUMP button sits with the other controls.
 Shift lock is off because Left Shift is sprint.
 
 ## Phase 2: matchmaking and rejoin handling
@@ -623,6 +626,29 @@ attribute.
   jitter. Roblox's Server Authority mode would close the gap fully.
   Server Authority is a whole-project change, so it should be a deliberate decision, not a
   side effect of another task.
+
+## Jumping and headers
+
+Players can jump. The ball stays on the grass when its carrier jumps.
+
+A **header** is the shoot or pass button used without the ball, while a loose ball is in the
+air next to your head (at least 3.6 studs above your feet and within 3.8 of your head):
+
+- **Shoot button:** heads it where the camera aims, at 74 studs/s, or 15% harder if you are
+  in the air. Looking up or down lifts or drops it.
+- **Pass button:** heads it to the teammate you are aiming at, a little slower than a pass.
+
+Jump to reach balls that are too high standing. The server checks the distance and applies a
+0.5-second cooldown; a header counts as a shot or pass for goals, assists and saves. Numbers
+are in `BalanceConfig.Header`. Bots do not jump or head the ball.
+
+- [ ] Space jumps; with the ball at your feet it stays on the ground.
+- [ ] Punt the ball up as a keeper (or have a friend do it), stand under it and press shoot as
+      it reaches your head: it flies where you aim, with a nod of the head.
+- [ ] Jump and head a ball that is too high to reach standing.
+- [ ] Press pass instead: it goes to a teammate.
+- [ ] Pressing shoot with no ball nearby does nothing.
+- [ ] On a phone there is a JUMP button and Roblox's own jump button is hidden.
 
 ## Goalkeepers
 

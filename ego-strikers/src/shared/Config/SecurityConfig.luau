@@ -25,7 +25,7 @@ local SecurityConfig = {
 		BurstMemorySeconds = 1.2,
 		-- No checks for this long after the server itself moves a character (spawn, kickoff).
 		TeleportGraceSeconds = 0.8,
-		-- Jumping is off, so nobody should be far above the pitch.
+		-- A jump lifts a character about 7 studs, so nobody should be far above the pitch.
 		MaxHeightAboveFloor = 14,
 		-- How far outside the pitch lines a character may stand (walls stop honest players).
 		BoundsMargin = 8,
