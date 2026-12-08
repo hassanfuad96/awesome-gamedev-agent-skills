@@ -20,6 +20,10 @@
 --   nearest to it      the closest bots on a team go to a loose ball or press the carrier
 --   everyone else      hold the team shape, which slides with the ball
 --
+-- Outfield bots sprint on the players' stamina rules and use the players' abilities
+-- (Lightning Dash, Quick Turn, Elastico, Power Shot, Curve Shot) with the same cooldowns
+-- and costs, from a loadout set by formation role. They have no EGO and never Awaken.
+--
 -- Bots earn nothing and are credited with nothing (no XP, EGO, stats, goals or assists).
 -- Tuning: BalanceConfig.Bots and BalanceConfig.GoalkeeperBot.
 
@@ -41,6 +45,10 @@ local BOT = BalanceConfig.GoalkeeperBot -- keeper-only numbers
 local KEEPER = BalanceConfig.Goalkeeper
 local PASS = BalanceConfig.Pass
 local SHOT = BalanceConfig.Shot
+local MOVEMENT = BalanceConfig.Movement
+local STAMINA = BalanceConfig.Stamina
+local ABILITIES = require(Shared.Config.AbilityConfig).Abilities
+local AbilityRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("AbilityRemote")
 local PITCH = GameConfig.Pitch
 local BOT_ANIMATIONS = AnimationConfig.Bots
 local BallRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BallRemote")
@@ -61,7 +69,18 @@ type Bot = {
 	diveUntil: number,
 	noCatchUntil: number,
 	stunnedUntil: number,
+	immuneUntil: number,
+	wrongFootSeconds: number?,
 	-- Private.
+	stamina: number,
+	sprinting: boolean,
+	lastSprintAt: number,
+	burstUntil: number,
+	burstSpeed: number,
+	burstDirection: Vector3,
+	loadout: { [string]: boolean },
+	cooldowns: { [string]: number },
+	retryAt: { [string]: number },
 	idleTrack: AnimationTrack?,
 	runTrack: AnimationTrack?,
 	running: boolean,
@@ -135,7 +154,7 @@ end
 
 local function setUpHumanoid(humanoid: Humanoid)
 	humanoid.BreakJointsOnDeath = false
-	humanoid.WalkSpeed = BOTS.RunSpeed
+	humanoid.WalkSpeed = MOVEMENT.WalkSpeed
 	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
@@ -275,6 +294,22 @@ local function isKeeperSlot(index: number): boolean
 	return slot ~= nil and slot.Role == "Goalkeeper"
 end
 
+-- The abilities a bot in this formation role carries (BalanceConfig.Bots.Loadouts).
+local function loadoutFor(role: string, keeper: boolean): { [string]: boolean }
+	local loadout = {}
+	if keeper then
+		return loadout
+	end
+	for word, ids in BOTS.Loadouts do
+		if string.find(role, word, 1, true) then
+			for _, id in ids do
+				loadout[id] = true
+			end
+		end
+	end
+	return loadout
+end
+
 local function spawnBot(team, index: number)
 	local slot = GameConfig.Formation[index]
 	local keeper = isKeeperSlot(index)
@@ -304,6 +339,17 @@ local function spawnBot(team, index: number)
 		diveUntil = 0,
 		noCatchUntil = 0,
 		stunnedUntil = 0,
+		immuneUntil = 0,
+		wrongFootSeconds = nil,
+		stamina = STAMINA.Max,
+		sprinting = false,
+		lastSprintAt = 0,
+		burstUntil = 0,
+		burstSpeed = 0,
+		burstDirection = Vector3.zero,
+		loadout = loadoutFor(slot.Role, keeper),
+		cooldowns = {},
+		retryAt = {},
 		idleTrack = idleTrack,
 		runTrack = runTrack,
 		running = false,
@@ -526,6 +572,70 @@ local function thinkKeeper(bot: Bot)
 	moveTowards(bot, target, speed)
 end
 
+-- Sprinting and abilities --------------------------------------------------------------------
+
+-- The speed to move at. Starts or keeps a sprint if the bot wants one and has the stamina.
+local function paceFor(bot: Bot, wantSprint: boolean, carrying: boolean): number
+	local canSprint = BOTS.SprintEnabled and (bot.sprinting or bot.stamina >= STAMINA.MinToStartSprint)
+	bot.sprinting = wantSprint and canSprint and bot.stamina > 0
+	local speed = if bot.sprinting then MOVEMENT.SprintSpeed else MOVEMENT.WalkSpeed
+	return if carrying then speed * MOVEMENT.CarrySpeedMultiplier else speed
+end
+
+-- Every frame: stamina drains while sprinting and comes back after a rest, as for players.
+-- Also drives an ability's burst of speed, which is too short to leave to the think tick.
+local function updateBody(bot: Bot, dt: number, t: number)
+	local moving = BallMath.flat(bot.root.AssemblyLinearVelocity).Magnitude > 2
+	if bot.sprinting and moving then
+		bot.stamina = math.max(0, bot.stamina - STAMINA.SprintDrainPerSecond * dt)
+		bot.lastSprintAt = t
+		if bot.stamina <= 0 then
+			bot.sprinting = false
+		end
+	elseif t - bot.lastSprintAt >= STAMINA.RegenDelaySeconds then
+		bot.stamina = math.min(STAMINA.Max, bot.stamina + STAMINA.RegenPerSecond * dt)
+	end
+	if t < bot.burstUntil then
+		bot.humanoid.WalkSpeed = bot.burstSpeed
+		bot.humanoid:Move(bot.burstDirection)
+	elseif bot.burstSpeed > 0 then
+		-- The burst just ended: back to normal pace, and rethink at once.
+		bot.burstSpeed = 0
+		bot.humanoid.WalkSpeed = MOVEMENT.WalkSpeed
+		bot.nextThinkAt = t
+	end
+end
+
+-- Uses an ability if the bot has it, it is off cooldown, there is stamina for it, and the
+-- bot "decides" to (AbilityUseChance). Charges the cost and tells clients to show it.
+local function tryAbility(bot: Bot, id: string, t: number): boolean
+	local ability = ABILITIES[id]
+	if not BOTS.AbilitiesEnabled or not ability or not bot.loadout[id] then
+		return false
+	end
+	if services.MatchService.GetPhase() ~= "Playing" then
+		return false -- like players: no abilities in the warm-up
+	end
+	if t < (bot.cooldowns[id] or 0) or t < (bot.retryAt[id] or 0) or bot.stamina < ability.StaminaCost then
+		return false
+	end
+	if rng:NextNumber() >= BOTS.AbilityUseChance then
+		bot.retryAt[id] = t + BOTS.AbilityRetrySeconds
+		return false
+	end
+	bot.cooldowns[id] = t + ability.CooldownSeconds
+	bot.stamina -= ability.StaminaCost
+	bot.lastSprintAt = t
+	AbilityRemote:FireAllClients("Fx", id, 0, { botName = bot.model.Name })
+	return true
+end
+
+local function burst(bot: Bot, direction: Vector3, speed: number, seconds: number, t: number)
+	bot.burstDirection = direction
+	bot.burstSpeed = speed
+	bot.burstUntil = t + seconds
+end
+
 -- Outfield decisions -----------------------------------------------------------------------
 
 -- For each team, the outfield bots that should go to the ball this tick.
@@ -547,6 +657,31 @@ local function choosePressers(ballPoint: Vector3): { [Bot]: boolean }
 	return chosen
 end
 
+local function shoot(bot: Bot, position: Vector3, t: number): boolean
+	local ballService = services.BallService
+	local halfMouth = PITCH.GoalWidth / 2 - 2.5
+	local goalCentre = Vector3.new(-bot.side * PITCH.Length / 2, 0, 0)
+	local aimPoint = goalCentre + Vector3.new(0, 0, rng:NextNumber(-halfMouth, halfMouth))
+	local aim = BallMath.flatUnit(aimPoint - position) or Vector3.new(-bot.side, 0, 0)
+
+	if tryAbility(bot, "PowerShot", t) then
+		local params = ABILITIES.PowerShot.Params
+		local velocity = BallMath.powerShotVelocity(aim, SHOT.NeutralAimPitch, SHOT.NeutralAimPitch, rng:NextNumber(-1, 1), params)
+		return ballService.BotKick(bot, velocity, "Shot", { style = "PowerShot" })
+	end
+	if tryAbility(bot, "CurveShot", t) then
+		local params = ABILITIES.CurveShot.Params
+		local velocity, bendSide, acceleration = BallMath.curveShot(position, aim, goalCentre, params)
+		return ballService.BotKick(bot, velocity, "Shot", {
+			style = "CurveShot",
+			curve = { side = bendSide, acceleration = acceleration, seconds = params.CurveSeconds },
+		})
+	end
+	local charge = rng:NextNumber(BOTS.ShotChargeMin, BOTS.ShotChargeMax)
+	local roll = rng:NextNumber(-1, 1) * BOTS.ShotSpread
+	return ballService.BotKick(bot, BallMath.shotVelocity(aim, SHOT.NeutralAimPitch, charge, roll, SHOT), "Shot")
+end
+
 local function carry(bot: Bot, t: number)
 	local ballService = services.BallService
 	local position = bot.root.Position
@@ -562,18 +697,11 @@ local function carry(bot: Bot, t: number)
 		end
 	end
 
+	local inRange = BotBrain.canShoot(position, bot.side, PITCH, BOTS.ShootRange)
 	local carried = t - bot.gotBallAt
 	if carried >= BOTS.DecisionDelaySeconds then
-		if BotBrain.canShoot(position, bot.side, PITCH, BOTS.ShootRange) then
-			local halfMouth = PITCH.GoalWidth / 2 - 2.5
-			local aimPoint = Vector3.new(-bot.side * PITCH.Length / 2, 0, rng:NextNumber(-halfMouth, halfMouth))
-			local aim = BallMath.flatUnit(aimPoint - position) or Vector3.new(-bot.side, 0, 0)
-			local charge = rng:NextNumber(BOTS.ShotChargeMin, BOTS.ShotChargeMax)
-			local roll = rng:NextNumber(-1, 1) * BOTS.ShotSpread
-			local velocity = BallMath.shotVelocity(aim, SHOT.NeutralAimPitch, charge, roll, SHOT)
-			if ballService.BotKick(bot, velocity, "Shot") then
-				return
-			end
+		if inRange and shoot(bot, position, t) then
+			return
 		end
 		local pressed = pressure < BOTS.PressureRadius
 		if pressed or carried > BOTS.MaxCarrySeconds then
@@ -596,14 +724,44 @@ local function carry(bot: Bot, t: number)
 	end
 
 	local direction = BotBrain.dribbleDirection(position, bot.side, PITCH, nearest)
-	moveTowards(bot, position + direction * 12, BOTS.DribbleSpeed)
+
+	-- Skill moves. A defender right on top of the bot: Elastico (sidestep) or Quick Turn.
+	-- Open grass ahead and too far out to shoot: Lightning Dash.
+	if nearest and pressure <= BOTS.SkillRadius then
+		if tryAbility(bot, "Elastico", t) then
+			local params = ABILITIES.Elastico.Params
+			local right = Vector3.new(-direction.Z, 0, direction.X)
+			local away = if BallMath.flat(nearest - position):Dot(right) > 0 then -right else right
+			burst(bot, (away + direction * 0.35).Unit, params.SideSpeed, params.Seconds, t)
+			bot.immuneUntil = t + params.ImmunitySeconds
+			bot.wrongFootSeconds = params.WrongFootSeconds
+			return
+		elseif tryAbility(bot, "QuickTurn", t) then
+			local params = ABILITIES.QuickTurn.Params
+			burst(bot, direction, params.Speed, params.Seconds, t)
+			bot.immuneUntil = t + params.ImmunitySeconds
+			bot.wrongFootSeconds = nil
+			return
+		end
+	elseif pressure >= BOTS.DashFreeSpace and not inRange and tryAbility(bot, "LightningDash", t) then
+		local params = ABILITIES.LightningDash.Params
+		burst(bot, direction, params.Speed, params.Seconds, t)
+		return
+	end
+
+	moveTowards(bot, position + direction * 12, paceFor(bot, true, true))
 end
 
 local function thinkOutfield(bot: Bot, t: number, pressers: { [Bot]: boolean })
 	local ballService = services.BallService
 	if t < bot.stunnedUntil or standingStill() then
+		bot.sprinting = false
+		bot.burstUntil = 0
 		bot.humanoid:Move(Vector3.zero)
 		return
+	end
+	if t < bot.burstUntil then
+		return -- mid dash or sidestep
 	end
 
 	local holding = ballService.IsBotHolding(bot)
@@ -625,19 +783,29 @@ local function thinkOutfield(bot: Bot, t: number, pressers: { [Bot]: boolean })
 	-- Nobody chases a ball that is dead, in a keeper's hands, or with their own team.
 	local contest = ballService.IsLive() and not ballService.IsHandHeld() and state ~= "Attack"
 	if not contest or not pressers[bot] then
-		moveTowards(bot, shape, BOTS.RunSpeed)
+		-- Walk in shape; sprint only when badly out of position.
+		local far = BallMath.flat(shape - bot.root.Position).Magnitude > BOTS.SprintToShapeDistance
+		moveTowards(bot, shape, paceFor(bot, far, false))
 		return
 	end
 
 	if state == "Loose" then
-		-- Run to where the ball will be in a moment.
-		moveTowards(bot, ballPosition + BallMath.flat(ball.AssemblyLinearVelocity) * 0.3, BOTS.ChaseSpeed)
+		-- Run to where the ball will be in a moment, with a dash if it is a long way off.
+		local target = ballPosition + BallMath.flat(ball.AssemblyLinearVelocity) * 0.3
+		local offset = BallMath.flat(target - bot.root.Position)
+		local distance = offset.Magnitude
+		if distance >= BOTS.DashChaseMin and distance <= BOTS.DashChaseMax and tryAbility(bot, "LightningDash", t) then
+			local params = ABILITIES.LightningDash.Params
+			burst(bot, offset / distance, params.Speed, params.Seconds, t)
+			return
+		end
+		moveTowards(bot, target, paceFor(bot, true, false))
 		return
 	end
 
 	-- Press the carrier, and tackle when close enough.
 	local targetPosition = if ownerRoot then ownerRoot.Position else ballPosition
-	moveTowards(bot, targetPosition, BOTS.ChaseSpeed)
+	moveTowards(bot, targetPosition, paceFor(bot, true, false))
 	local distance = BallMath.flat(targetPosition - bot.root.Position).Magnitude
 	if distance <= BOTS.TackleDistance and t >= bot.tackleReadyAt then
 		bot.tackleReadyAt = t + BOTS.TackleCooldownSeconds
@@ -719,6 +887,9 @@ function BotService.Step(dt: number)
 			continue
 		end
 		animate(bot)
+		if not bot.keeper then
+			updateBody(bot, dt, t)
+		end
 		if bot.keeper then
 			thinkKeeper(bot) -- every frame: a keeper has to react quickly
 		elseif t >= bot.nextThinkAt then
@@ -745,6 +916,10 @@ function BotService.PlaceAll()
 		bot.humanoid:Move(Vector3.zero)
 		bot.hadBall = false
 		bot.stunnedUntil = 0
+		bot.immuneUntil = 0
+		bot.burstUntil = 0
+		bot.sprinting = false
+		bot.stamina = STAMINA.Max
 		bot.threatSince = nil
 		bot.throwAt = nil
 	end

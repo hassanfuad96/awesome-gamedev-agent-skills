@@ -131,10 +131,27 @@ local BalanceConfig = {
 		InLobby = false, -- no bots on the lobby server's warm-up pitch
 		ThinkSeconds = 0.12, -- how often an outfield bot rethinks
 
-		-- Movement (players walk at 18 and sprint at 26).
-		RunSpeed = 19,
-		ChaseSpeed = 23,
-		DribbleSpeed = 20,
+		-- Sprinting. Bots move at the players' speeds (Movement) and spend the same stamina
+		-- (Stamina): they sprint to chase, press and dribble, and walk when it runs out.
+		SprintEnabled = true, -- false: bots only ever walk
+		SprintToShapeDistance = 28, -- sprint back into position when further than this from it
+
+		-- Abilities. Bots use the players' abilities with the same cooldowns, stamina costs
+		-- and numbers (AbilityConfig). They have no EGO meter and never Awaken.
+		AbilitiesEnabled = true,
+		AbilityUseChance = 0.55, -- chance to use a ready ability when the moment comes
+		AbilityRetrySeconds = 1.5, -- after deciding not to, how long before it considers again
+		-- Loadout by formation role (matched by the word in the role's name). Bots can use
+		-- LightningDash, QuickTurn, Elastico, PowerShot and CurveShot; goalkeepers have none.
+		Loadouts = table.freeze({
+			Striker = table.freeze({ "LightningDash", "Elastico", "PowerShot" }),
+			Midfielder = table.freeze({ "QuickTurn", "Elastico", "CurveShot" }),
+			Back = table.freeze({ "LightningDash", "QuickTurn" }),
+		}),
+		DashChaseMin = 14, -- dash to a loose ball that is between these distances away
+		DashChaseMax = 45,
+		DashFreeSpace = 16, -- with the ball, dash when no opponent is within this
+		SkillRadius = 7, -- with the ball, Elastico or Quick Turn when an opponent is this close
 
 		-- Team shape: each bot's formation spot slides with the ball.
 		FollowX = 0.55, -- share of the ball's position along the pitch that the shape follows

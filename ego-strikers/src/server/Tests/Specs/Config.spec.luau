@@ -5,6 +5,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared.Config.GameConfig)
 local MatchmakingConfig = require(Shared.Config.MatchmakingConfig)
 local KitConfig = require(Shared.Config.KitConfig)
+local AbilityConfig = require(Shared.Config.AbilityConfig)
+local BalanceConfig = require(Shared.Config.BalanceConfig)
 
 return function(t)
 	t.test("there is a formation slot for every player on a team", function()
@@ -44,6 +46,16 @@ return function(t)
 			t.truthy(number, `no shirt number for slot {index}`)
 			t.falsy(seen[number], `shirt number {number} is used twice`)
 			seen[number] = true
+		end
+	end)
+
+	t.test("bot loadouts use abilities that exist and that bots know how to use", function()
+		local usable = { LightningDash = true, QuickTurn = true, Elastico = true, PowerShot = true, CurveShot = true }
+		for role, ids in BalanceConfig.Bots.Loadouts do
+			for _, id in ids do
+				t.truthy(AbilityConfig.Abilities[id], `{role}: unknown ability {id}`)
+				t.truthy(usable[id], `{role}: bots cannot use {id}`)
+			end
 		end
 	end)
 

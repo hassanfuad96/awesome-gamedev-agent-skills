@@ -697,8 +697,43 @@ What an outfield bot does, in order of priority:
 
 Bots play by the players' rules: the same pickup reach, pass and shot speeds, tackle range and
 facing check, kick immunity and stumble. You can pass to bot teammates, tackle bots and be
-tackled by them. They do not sprint (they run at 19 to 23 studs/s against a player's 18 walk
-and 26 sprint), have no abilities and no EGO.
+tackled by them.
+
+### Bot sprinting and abilities
+
+**Sprinting.** Outfield bots move at the players' speeds (18 walking, 26 sprinting, 8% slower
+with the ball) and have the same stamina: 100, draining 22 a second while sprinting and
+refilling after a short rest. They sprint to chase a loose ball, press, dribble, and get back
+when badly out of position, and they walk the rest of the time. A bot that runs out walks
+until it has recovered, so a long chase tires it just as it tires you.
+
+**Abilities.** Bots use the players' abilities with the same cooldowns, stamina costs and
+numbers from `AbilityConfig`, and the same effects and sounds. The loadout depends on the
+formation role:
+
+| Role | Abilities |
+|---|---|
+| Strikers | Lightning Dash, Elastico, Power Shot |
+| Midfielders | Quick Turn, Elastico, Curve Shot |
+| Backs | Lightning Dash, Quick Turn |
+| Goalkeeper | none |
+
+| Ability | When a bot uses it |
+|---|---|
+| Lightning Dash | Chasing a loose ball 14 to 45 studs away, or carrying the ball with nobody within 16 studs and too far out to shoot. |
+| Elastico | Carrying the ball with an opponent within 7 studs: it sidesteps away. Tackles miss for 0.55 s and the tackler is wrong-footed for 1.1 s. That includes your tackles. |
+| Quick Turn | The same moment, if it has no Elastico ready: a short burst and 0.3 s in which tackles miss. |
+| Power Shot | Instead of a normal shot, when in shooting range. |
+| Curve Shot | The same, bending back onto goal. |
+
+A bot does not use an ability every time it could: each chance is a 55% roll
+(`AbilityUseChance`), and if it decides not to, it waits 1.5 s before considering that
+ability again. Like players, bots cannot use abilities in the warm-up. Bots have no EGO
+meter, never Awaken and do not use Field Vision.
+
+Settings in `BalanceConfig.Bots`: `SprintEnabled`, `AbilitiesEnabled`, `AbilityUseChance`,
+`Loadouts`, and the trigger distances (`DashChaseMin`, `DashChaseMax`, `DashFreeSpace`,
+`SkillRadius`).
 
 Bots earn and are credited with nothing. A bot's goal counts on the scoreboard and names
 the bot, but nobody gets the goal or an assist; your pass to a bot counts as a completed pass, and your tackle on a bot as a tackle.
@@ -710,7 +745,8 @@ and `KeeperBrain.luau` (both unit tested); `BallService` applies the rules throu
 - `OutfieldPerTeam` (default 10): lower it for fewer bots, or 0 for goalkeepers only.
 - `FillEmptyTeams` (default true): set false to give bots only to teams that have a player.
 - `Enabled = false` turns outfield bots off; `GoalkeeperBot.Enabled` does the same for keepers.
-- Difficulty: `TackleChance`, `ShotSpread`, `ChaseSpeed`, `DecisionDelaySeconds`.
+- Difficulty: `TackleChance`, `ShotSpread`, `DecisionDelaySeconds`, `AbilityUseChance`,
+  `SprintEnabled`.
 
 ### Bot characters and animations
 
@@ -773,6 +809,11 @@ Known limits:
 - [ ] Bots are full characters in kit colours, stand with an idle animation and run with a run animation. No `[BotService]` warning in the Output.
 - [ ] A bot's kick, tackle and stumble show a pose; the bot keeper stretches when it dives.
 - [ ] A ring in the team colour follows the bot that has the ball.
+- [ ] Bots sprint to the ball and walk back into shape; after a long chase a bot slows to a walk for a while.
+- [ ] A striker bot in range sometimes hits a Power Shot (red shockwave, very fast); a midfielder a Curve Shot that bends.
+- [ ] Close down a bot with the ball: sometimes it sidesteps (Elastico) and your tackle misses and leaves you stuck for a second.
+- [ ] A bot far from a loose ball sometimes dashes (blue trail).
+- [ ] In the warm-up before a match starts, bots use no abilities.
 - [ ] Play alone: both teams line up with 11 (you, nine numbered bots and a `GK BOT` on yours).
 - [ ] After kickoff the nearest bots go to the ball and the rest keep their shape.
 - [ ] A bot with the ball dribbles towards the other goal, passes when you close it down, and shoots near the box.
@@ -820,8 +861,8 @@ ones to try in playtests:
 
 - **Goalkeeper follow-ups:** a way to choose who plays in goal, penalties, goal kicks and
   corners.
-- **Bot follow-ups:** uploaded shirt textures and hair accessories, sprinting and
-  abilities, difficulty levels, off-the-ball runs, and reduced rewards for matches against bots.
+- **Bot follow-ups:** uploaded shirt textures and hair accessories, EGO and Awakening for
+  bots, difficulty levels, off-the-ball runs, and reduced rewards for matches against bots.
 - **Phase 2 follow-ups:** parties, skill-based matching, region preference, a penalty for
   abandoning, and restoring the EGO meter on rejoin.
 - **Phase 3 follow-ups:** sounds, Awakening animations, 2 or 3 more abilities after the first

@@ -410,6 +410,13 @@ local function onFx(abilityId: string, userId: number, data: any)
 	local ability = AbilityConfig.Abilities[abilityId]
 	local player = Players:GetPlayerByUserId(userId)
 	local root = rootOf(player)
+	if not root and type(data) == "table" and type(data.botName) == "string" then
+		-- A bot used the ability: find its character by name.
+		local folder = Workspace:FindFirstChild("Bots")
+		local bot = folder and folder:FindFirstChild(data.botName)
+		local botRoot = bot and bot:FindFirstChild("HumanoidRootPart")
+		root = if botRoot and botRoot:IsA("BasePart") then botRoot else nil
+	end
 	if not ability or not root then
 		return
 	end

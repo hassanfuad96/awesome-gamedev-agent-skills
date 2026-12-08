@@ -82,6 +82,8 @@ export type BotKeeper = {
 	diveUntil: number,
 	noCatchUntil: number,
 	stunnedUntil: number,
+	immuneUntil: number, -- Quick Turn or Elastico: tackles miss until then
+	wrongFootSeconds: number?, -- how long a tackler who misses during it is stuck
 }
 local botHolder: BotKeeper? = nil
 
@@ -436,6 +438,12 @@ local function onTackle(player: Player)
 		local distance = offset.Magnitude
 		local look = BallMath.flatUnit(root.CFrame.LookVector) or Vector3.zAxis
 		local facing = distance < 2 or look:Dot(offset / distance) >= TACKLE.FacingDot
+		if distance <= TACKLE.Range * rangeMultiplier and facing and t < botVictim.immuneUntil then
+			-- The bot is mid Quick Turn or Elastico: the tackle misses.
+			services.PlayerService.ApplyRecovery(player, botVictim.wrongFootSeconds or TACKLE.WhiffRecoverySeconds)
+			BallRemote:FireAllClients("Action", "Tackle", player.UserId, { success = false })
+			return
+		end
 		if distance <= TACKLE.Range * rangeMultiplier and facing then
 			botVictim.noCatchUntil = t + TACKLE.VictimNoPickupSeconds
 			botVictim.stunnedUntil = t + TACKLE.VictimStumbleSeconds
@@ -947,7 +955,8 @@ end
 
 -- A bot kicks or throws the ball. kind: "Pass" or "Shot". Nobody earns credit for it, but
 -- the kick is remembered so a keeper's save or an interception against it still counts.
-function BallService.BotKick(bot: BotKeeper, velocity: Vector3, kind: string): boolean
+-- opts (optional): { style: string?, curve: { side, acceleration, seconds }? } for ability shots.
+function BallService.BotKick(bot: BotKeeper, velocity: Vector3, kind: string, opts: any?): boolean
 	if botHolder ~= bot or not live or not playEnabled or not BallMath.isFiniteVector(velocity) then
 		return false
 	end
@@ -965,7 +974,14 @@ function BallService.BotKick(bot: BotKeeper, velocity: Vector3, kind: string): b
 	bot.noCatchUntil = now()
 		+ (if fromHands then BalanceConfig.GoalkeeperBot.NoCatchAfterReleaseSeconds else BALL.KickerImmunitySeconds)
 	curve = nil
-	ball:SetAttribute("ShotStyle", "")
+	ball:SetAttribute("ShotStyle", if opts and opts.style then opts.style else "")
+	if opts and opts.curve then
+		curve = {
+			side = opts.curve.side,
+			acceleration = opts.curve.acceleration,
+			endsAt = now() + opts.curve.seconds,
+		}
+	end
 	lastKick = { player = nil, teamName = bot.teamName, kind = kind, time = now(), onTargetAwarded = false }
 	BallRemote:FireAllClients("Action", "Kick", 0, {
 		botName = bot.model.Name,
@@ -998,8 +1014,13 @@ function BallService.BotTackle(bot: BotKeeper): boolean
 	local look = BallMath.flatUnit(bot.root.CFrame.LookVector) or Vector3.zAxis
 	local facing = distance < 2 or look:Dot(offset / distance) >= TACKLE.FacingDot
 	local success = distance <= TACKLE.Range and facing
+	local wrongFootSeconds = nil
 	if success and victim and services.AbilityService.IsTackleImmune(victim) then
 		success = false
+		wrongFootSeconds = services.AbilityService.GetWrongFootSeconds(victim)
+	elseif success and not victim and botVictim and t < botVictim.immuneUntil then
+		success = false
+		wrongFootSeconds = botVictim.wrongFootSeconds
 	end
 	local tackledUserId = nil
 	local tackledBotName = nil
@@ -1019,7 +1040,7 @@ function BallService.BotTackle(bot: BotKeeper): boolean
 		pushTouch(nil, bot.teamName, bot.model.Name)
 		lastKick = nil
 	else
-		bot.stunnedUntil = t + TACKLE.WhiffRecoverySeconds
+		bot.stunnedUntil = t + (wrongFootSeconds or TACKLE.WhiffRecoverySeconds)
 	end
 	BallRemote:FireAllClients("Action", "Tackle", 0, {
 		success = success,

@@ -207,10 +207,15 @@ function SoundController.Start(ctx)
 			onAction(a, b, c)
 		end
 	end)
-	AbilityRemote.OnClientEvent:Connect(function(kind: string, a: any, b: any)
+	AbilityRemote.OnClientEvent:Connect(function(kind: string, a: any, b: any, c: any)
 		if kind == "Fx" and type(b) == "number" then
 			local name = ABILITY_SOUNDS[a]
 			local root = rootOf(b)
+			if not root and type(c) == "table" and type(c.botName) == "string" then
+				local folder = Workspace:FindFirstChild("Bots")
+				local bot = folder and folder:FindFirstChild(c.botName)
+				root = bot and bot:FindFirstChild("HumanoidRootPart") :: BasePart?
+			end
 			if name and root then
 				SoundController.Play(name, root.Position)
 			end
