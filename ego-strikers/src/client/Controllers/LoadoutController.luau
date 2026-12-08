@@ -10,7 +10,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AbilityConfig = require(Shared.Config.AbilityConfig)
+local ProgressionConfig = require(Shared.Config.ProgressionConfig)
 local Loadout = require(Shared.Util.Loadout)
+local Progression = require(Shared.Util.Progression)
+
+local HttpService = game:GetService("HttpService")
 
 local AbilityRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("AbilityRemote")
 
@@ -42,6 +46,31 @@ local function currentSlots(): { string }
 	return slots
 end
 
+-- Display only: the server checks unlocks again on every equip.
+local function purchased(): { [string]: boolean }
+	local raw = localPlayer:GetAttribute("Purchased")
+	if type(raw) ~= "string" then
+		return {}
+	end
+	local ok, decoded = pcall(function()
+		return HttpService:JSONDecode(raw)
+	end)
+	return if ok and type(decoded) == "table" then decoded else {}
+end
+
+local function isUnlocked(id: string, owned: { [string]: boolean }): boolean
+	local level = localPlayer:GetAttribute("Level") or 1
+	return Progression.isUnlocked(id, level, owned, ProgressionConfig.Unlocks)
+end
+
+local function lockNote(id: string): string
+	local rule = ProgressionConfig.Unlocks[id]
+	if not rule then
+		return ""
+	end
+	return `  Unlocks at level {rule.Level}, or buy it for {rule.Coins} coins in the shop (P).`
+end
+
 local function text(parent: Instance, value: string, size: UDim2, font: Enum.Font?): TextLabel
 	local l = Instance.new("TextLabel")
 	l.BackgroundTransparency = 1
@@ -64,6 +93,7 @@ local function refresh()
 	local power = Loadout.power(slots)
 	powerLabel.Text = `Build power {power} / {AbilityConfig.MaxBuildPower}`
 	powerLabel.TextColor3 = if power > AbilityConfig.MaxBuildPower then ERROR else GOLD
+	local owned = purchased()
 
 	for slot, buttons in optionButtons do
 		for id, button in buttons do
@@ -80,6 +110,11 @@ local function refresh()
 				trial[slot] = id
 				fits = Loadout.validate(trial, ultimate or AbilityConfig.DefaultLoadout.Ultimate)
 			end
+			local unlocked = isUnlocked(id, owned)
+			fits = fits and unlocked
+			local rule = ProgressionConfig.Unlocks[id]
+			local baseName = button:GetAttribute("BaseText") :: string
+			button.Text = if unlocked or not rule then baseName else `LOCKED · LV {rule.Level}`
 			local buttonStroke = button:FindFirstChildOfClass("UIStroke") :: UIStroke
 			buttonStroke.Color = if selected then color else MUTED
 			buttonStroke.Thickness = if selected then 3 else 1
@@ -99,6 +134,7 @@ local function optionButton(parent: Instance, labelText: string): TextButton
 	b.BackgroundColor3 = Color3.fromRGB(24, 28, 40)
 	b.Font = FONT_BODY
 	b.Text = labelText
+	b:SetAttribute("BaseText", labelText)
 	b.TextScaled = true
 	b.TextColor3 = WHITE
 	local c = Instance.new("UICorner")
@@ -199,6 +235,10 @@ local function build(parentGui: Instance)
 					`  Cooldown {ability.CooldownSeconds}s, stamina {ability.StaminaCost}.`
 				)
 				messageLabel.Text = ""
+				if not isUnlocked(id, purchased()) then
+					describe(ability.Name, ability.Description, lockNote(id))
+					return
+				end
 				AbilityRemote:FireServer("Equip", slot, id)
 			end)
 		end
@@ -213,6 +253,10 @@ local function build(parentGui: Instance)
 		button.Activated:Connect(function()
 			describe(ultimate.Name, ultimate.Description, `  Lasts {AbilityConfig.Ego.AwakeningSeconds}s.`)
 			messageLabel.Text = ""
+			if not isUnlocked(id, purchased()) then
+				describe(ultimate.Name, ultimate.Description, lockNote(id))
+				return
+			end
 			AbilityRemote:FireServer("Equip", Loadout.ULTIMATE_SLOT, id)
 		end)
 	end
@@ -292,7 +336,7 @@ function LoadoutController.Start(ctx)
 	end)
 
 	localPlayer.AttributeChanged:Connect(function(name)
-		if string.match(name, "^Slot%d$") or name == "Ultimate" then
+		if string.match(name, "^Slot%d$") or name == "Ultimate" or name == "Level" or name == "Purchased" then
 			refresh()
 		end
 	end)

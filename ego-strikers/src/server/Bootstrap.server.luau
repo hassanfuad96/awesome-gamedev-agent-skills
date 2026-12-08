@@ -8,6 +8,10 @@ local servicesFolder = script.Parent:WaitForChild("Services")
 local services = {
 	AntiExploitService = require(servicesFolder.AntiExploitService),
 	StadiumService = require(servicesFolder.StadiumService),
+	DataService = require(servicesFolder.DataService),
+	LeaderboardService = require(servicesFolder.LeaderboardService),
+	ProgressionService = require(servicesFolder.ProgressionService),
+	GameEventService = require(servicesFolder.GameEventService),
 	PlayerService = require(servicesFolder.PlayerService),
 	BallService = require(servicesFolder.BallService),
 	EgoService = require(servicesFolder.EgoService),
@@ -26,6 +30,11 @@ local START_ORDER = {
 	"AbilityService",
 	"ScoringService",
 	"MatchService",
+	"GameEventService",
+	"LeaderboardService",
+	-- After AbilityService, so a loaded profile can apply its saved loadout.
+	"ProgressionService",
+	"DataService",
 }
 
 for _, name in START_ORDER do
@@ -38,6 +47,7 @@ end
 RunService.Heartbeat:Connect(function(dt: number)
 	services.MatchService.Step(dt)
 	services.AbilityService.Step(dt)
+	services.ProgressionService.Step(dt)
 	services.PlayerService.Step(dt)
 	services.BallService.Step(dt)
 	services.ScoringService.Step(dt)

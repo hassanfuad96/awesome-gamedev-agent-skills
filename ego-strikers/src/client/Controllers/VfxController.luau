@@ -10,6 +10,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AbilityConfig = require(Shared.Config.AbilityConfig)
+local ProgressionConfig = require(Shared.Config.ProgressionConfig)
 
 local AbilityRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("AbilityRemote")
 
@@ -147,6 +148,13 @@ local function awakeningAura(player: Player, color: Color3, diameter: number)
 	end)
 end
 
+-- The player's chosen signature colour (a cosmetic), used for their character trails.
+local function signatureColor(player: Player?, fallback: Color3): Color3
+	local id = player and player:GetAttribute("SignatureColor")
+	local entry = if type(id) == "string" then ProgressionConfig.Colors[id] else nil
+	return if entry then entry.Color else fallback
+end
+
 -- Event handlers ------------------------------------------------------------------------------
 
 local function onFx(abilityId: string, userId: number, data: any)
@@ -160,12 +168,12 @@ local function onFx(abilityId: string, userId: number, data: any)
 	-- TODO(audio): play the ability's sound here.
 
 	if abilityId == "LightningDash" then
-		characterTrail(root, color, ability.Params.Seconds)
+		characterTrail(root, signatureColor(player, color), ability.Params.Seconds)
 		groundRing(feetPosition(root), color, 2, 10, 0.35)
 	elseif abilityId == "QuickTurn" then
 		groundRing(feetPosition(root), color, 2, 8, 0.3)
 	elseif abilityId == "Elastico" then
-		characterTrail(root, color, ability.Params.Seconds)
+		characterTrail(root, signatureColor(player, color), ability.Params.Seconds)
 		groundRing(feetPosition(root), color, 3, 12, 0.4)
 	elseif abilityId == "PowerShot" or abilityId == "CurveShot" then
 		local ballPosition = context.Ball.GetVisualBallPosition() or root.Position

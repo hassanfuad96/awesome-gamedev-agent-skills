@@ -183,7 +183,7 @@ function handlers.Elastico(player, state, root, _aim, params)
 	state.tackleImmuneUntil = math.max(state.tackleImmuneUntil, t + params.ImmunitySeconds)
 	state.wrongFootUntil = t + params.ImmunitySeconds
 	if #opponentsNear(player, root.Position, params.BeatRadius) > 0 then
-		services.EgoService.AddGain(player, "Dribble")
+		services.GameEventService.Report(player, "Dribble")
 	end
 	return nil
 end
@@ -251,6 +251,7 @@ local function useSlot(player: Player, slot: number, aim: Vector3?)
 
 	state.readyAt[slot] = t + ability.CooldownSeconds
 	publish(player, state)
+	services.ProgressionService.RecordAbilityUse(player, id)
 	local data = handler(player, state, root, aim or root.CFrame.LookVector, ability.Params)
 	AbilityRemote:FireAllClients("Fx", id, player.UserId, data)
 end
@@ -295,7 +296,14 @@ local function equip(player: Player, slot: number, id: string)
 	else
 		slots[slot] = id
 	end
-	local ok, reason = Loadout.validate(slots, ultimate)
+	local progression = services.ProgressionService
+	local lockReason = progression.LockReason(player, id)
+	if lockReason then
+		return reply(false, lockReason)
+	end
+	local ok, reason = Loadout.validate(slots, ultimate, function(candidate)
+		return progression.IsUnlocked(player, candidate)
+	end)
 	if not ok then
 		return reply(false, reason)
 	end
@@ -306,6 +314,7 @@ local function equip(player: Player, slot: number, id: string)
 	state.slots = slots
 	state.ultimate = ultimate
 	publish(player, state)
+	progression.OnLoadoutChanged(player, slots, ultimate)
 	reply(true, nil)
 end
 
@@ -372,6 +381,25 @@ function AbilityService.Step(_dt: number)
 			endAwakening(player, state)
 		end
 	end
+end
+
+-- Apply a saved loadout when the profile loads. Anything invalid or locked (for example an
+-- ability removed in an update) falls back to the default loadout.
+function AbilityService.ApplyLoadout(player: Player, slots: unknown, ultimate: unknown)
+	local state = states[player]
+	if not state or type(slots) ~= "table" or type(ultimate) ~= "string" then
+		return
+	end
+	local progression = services.ProgressionService
+	local ok = Loadout.validate(slots :: any, ultimate :: string, function(candidate)
+		return progression.IsUnlocked(player, candidate)
+	end)
+	if not ok then
+		return
+	end
+	state.slots = table.clone(slots :: any)
+	state.ultimate = ultimate :: string
+	publish(player, state)
 end
 
 -- Fresh cooldowns, no Awakening and no lingering effects (new match).

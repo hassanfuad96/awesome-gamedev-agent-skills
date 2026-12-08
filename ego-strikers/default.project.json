@@ -11,9 +11,13 @@
         "BallRemote": { "$className": "RemoteEvent" },
         "PlayerRemote": { "$className": "RemoteEvent" },
         "AbilityRemote": { "$className": "RemoteEvent" },
-        "MatchRemote": { "$className": "RemoteEvent" }
+        "MatchRemote": { "$className": "RemoteEvent" },
+        "ProfileRemote": { "$className": "RemoteEvent" }
       },
       "MatchState": {
+        "$className": "Folder"
+      },
+      "Leaderboards": {
         "$className": "Folder"
       }
     },

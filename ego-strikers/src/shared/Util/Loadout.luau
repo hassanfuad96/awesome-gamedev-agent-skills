@@ -29,11 +29,15 @@ function Loadout.power(slots: { string }): number
 end
 
 -- Returns true, or false and a player-facing reason.
-function Loadout.validate(slots: { string }, ultimate: string): (boolean, string?)
+-- isUnlocked (optional): returns whether the player owns an ability or ultimate id.
+function Loadout.validate(slots: { string }, ultimate: string, isUnlocked: ((string) -> boolean)?): (boolean, string?)
 	for slot = 1, Loadout.SLOT_COUNT do
 		local id = slots[slot]
 		if type(id) ~= "string" or not Loadout.slotAccepts(slot, id) then
 			return false, `Slot {slot} cannot hold that ability`
+		end
+		if isUnlocked and not isUnlocked(id) then
+			return false, `{AbilityConfig.Abilities[id].Name} is locked`
 		end
 		for other = 1, slot - 1 do
 			if slots[other] == id then
@@ -43,6 +47,9 @@ function Loadout.validate(slots: { string }, ultimate: string): (boolean, string
 	end
 	if type(ultimate) ~= "string" or AbilityConfig.Ultimates[ultimate] == nil then
 		return false, "Unknown ultimate"
+	end
+	if isUnlocked and not isUnlocked(ultimate) then
+		return false, `{AbilityConfig.Ultimates[ultimate].Name} is locked`
 	end
 	local power = Loadout.power(slots)
 	if power > AbilityConfig.MaxBuildPower then

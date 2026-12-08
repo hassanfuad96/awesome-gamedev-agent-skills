@@ -164,10 +164,10 @@ local function creditPossessionChange(player: Player)
 	end
 	if receiverTeam == record.teamName then
 		if record.kind == "Pass" and record.player.Parent ~= nil then
-			services.EgoService.AddGain(record.player, "Pass")
+			services.GameEventService.Report(record.player, "Pass")
 		end
 	else
-		services.EgoService.AddGain(player, "Interception")
+		services.GameEventService.Report(player, "Interception")
 	end
 end
 
@@ -347,7 +347,7 @@ local function onTackle(player: Player)
 		local toward = BallMath.flatUnit(root.Position - ball.Position) or Vector3.zAxis
 		ball.AssemblyLinearVelocity = toward * TACKLE.PopSpeed + Vector3.new(0, TACKLE.PopLoft, 0)
 		recordTouch(player)
-		services.EgoService.AddGain(player, "Tackle")
+		services.GameEventService.Report(player, "Tackle")
 		lastKick = nil -- a won tackle is not an interception
 	else
 		services.PlayerService.ApplyRecovery(player, wrongFootSeconds or TACKLE.WhiffRecoverySeconds)
@@ -415,7 +415,7 @@ local function updateHeld()
 		elseif challengers[other] and distance >= BEAT_CLEAR_DISTANCE and look:Dot(offset / distance) < -0.2 then
 			challengers[other] = nil
 			beaten[other] = true
-			services.EgoService.AddGain(player, "Dribble")
+			services.GameEventService.Report(player, "Dribble")
 		end
 	end
 end
@@ -504,7 +504,7 @@ local function checkShotOnTarget()
 	then
 		record.onTargetAwarded = true
 		if record.player.Parent ~= nil then
-			services.EgoService.AddGain(record.player, "ShotOnTarget")
+			services.GameEventService.Report(record.player, "ShotOnTarget")
 		end
 	end
 end

@@ -6,11 +6,14 @@ The EGO STRIKERS prototype, built from the game design document in phases:
   actions, all decided by the server.
 - **Phase 3 ("Abilities and EGO Awakening"):** ability loadouts, six abilities, the EGO meter
   and three Awakening ultimates. See [Phase 3](#phase-3-abilities-and-ego-awakening).
+- **Phase 4 ("Progression and data saving"):** saved profiles, XP and levels, coins, ability
+  unlocks, a shirt number and signature colour, career stats, match rewards and leaderboards.
+  See [Phase 4](#phase-4-progression-and-data-saving).
 
 The project is managed with [Rojo](https://rojo.space): the Luau source lives in `src/`, and
 Rojo syncs it into Studio.
 
-> **Status: written, not yet run.** Neither phase has been opened in Studio or checked with
+> **Status: written, not yet run.** No phase has been opened in Studio or checked with
 > selene or luau-lsp. Treat the first Play session as the real test, and use the checklists
 > below.
 
@@ -61,6 +64,7 @@ Rojo syncs it into Studio.
 | Ability slots 1-4 | Q / Z / X / V | L1 / R1 / D-pad left / D-pad right | Ability tiles |
 | EGO Awakening | G | R3 | EGO tile |
 | Loadout menu | L | Back / Select | LOADOUT |
+| Profile, shop and rankings | P | D-pad up | PROFILE |
 
 Jumping is turned off (`CharacterJumpHeight = 0`), which also hides the mobile jump button.
 Shift lock is off because Left Shift is sprint.
@@ -173,6 +177,97 @@ Run with **Clients and Servers** and 2 players, plus a solo Play session for the
 - [ ] Phantom Run: noticeably faster and can't be tackled. Iron Territory: tackles reach further and come back almost at once, and a carrier inside the ring slows down. Predator Strike: charged shots have no spread.
 - [ ] Scoring during an Awakening ends it; a new match resets EGO and cooldowns.
 
+## Phase 4: progression and data saving
+
+### Saving needs a published place
+
+DataStores do not work in an unpublished place. To test saving:
+
+1. Publish the place to a **test** experience (not a live one).
+2. In Studio, open **Game Settings → Security** and turn on **Enable Studio Access to API
+   Services**.
+3. Set `ProgressionConfig.Rewards.MinPlayersForRewards = 1` while you test alone, and set it
+   back to 2 afterwards. With 2, a solo match pays nothing, which stops solo farming.
+
+If the DataStore cannot be reached, the game still runs: the player gets a default profile,
+the HUD shows "Progress is not saving", and that profile is never written, so it cannot
+overwrite real data.
+
+### What is saved
+
+One DataStore key per player (`PlayerProfiles_v1` / `Player_<UserId>`) holds: total XP, coins,
+purchased abilities, the loadout, shirt number, signature colour, owned colours, career stats
+and the IDs of the last 20 rewarded matches. Level is worked out from total XP, not stored.
+
+### How data is kept safe
+
+- **Session lock.** On join, the server claims the key with `UpdateAsync` and writes a lock
+  with its own session ID. Another server cannot load the same profile until the lock is
+  released or 5 minutes pass without a refresh. If the lock is held elsewhere after 4 tries,
+  the player is kicked with a "try again" message instead of playing on stale data.
+- **Saves only while the lock is ours.** Every save is an `UpdateAsync` that checks the lock
+  first. Saves happen every 60 seconds, after match rewards and purchases, when the player
+  leaves (which also releases the lock) and on server shutdown (`BindToClose`).
+- **Every DataStore call is in `pcall`.** A failed save is retried on the next autosave.
+- **No duplicate rewards.** Each match has a GUID. Rewards are paid from a server-side ledger
+  keyed by UserId, so leaving and rejoining keeps your events but cannot pay twice, and the
+  GUID is stored in the profile so the same match is never paid again.
+- **Saved data is checked on load.** Unknown abilities, colours the player does not own and
+  out-of-range numbers are replaced with defaults.
+
+### Match rewards
+
+Paid at full time to players on the pitch, if at least `MinPlayersForRewards` players are
+present and the player was in the match for at least 60 seconds.
+
+| | XP | Coins |
+|---|---|---|
+| Playing | 50 | 20 |
+| Win / draw / loss | +50 / +25 / +0 | +20 / +10 / +0 |
+| Events | goal 20, assist 15, tackle 5, interception 5, dribble 3, shot on target 3 (see `XpPerEvent` for the rest) | 1 per 10 event XP, up to 40 |
+| MVP (highest rating) | | +15 |
+| Cap | 400 per match | |
+
+XP scales down for late joiners (never below 25%). Each level needs `100 + 50 × (level − 1)`
+XP, up to level 100, and each level-up pays 50 coins. The client is never asked for a result:
+every event comes from `BallService`, `ScoringService` and `AbilityService` through
+`GameEventService`, and only while the match clock is running.
+
+### Unlocks and the shop
+
+| Item | Unlocks at level | Or buy for |
+|---|---|---|
+| Lightning Dash | 3 | 300 coins |
+| Phantom Run (ultimate) | 4 | 400 coins |
+| Curve Shot | 5 | 500 coins |
+| Iron Territory (ultimate) | 6 | 600 coins |
+
+Everything else is unlocked from the start. Coins are only earned by playing. Three signature
+colours are free; Gold and Violet cost 150 coins and Phantom White 250. Colours are cosmetic:
+they tint your dash and elastico trails. There are no random spins and nothing sold gives a
+stat advantage.
+
+### Leaderboards
+
+Three OrderedDataStores (level, goals, wins) are written after a rewarded match and read every
+2 minutes. The top 10 of each are shown on the RANKINGS tab.
+
+### Phase 4 test checklist
+
+Run in a published test place with API access on and `MinPlayersForRewards = 1` (or 2 clients).
+
+- [ ] On join the badge at the top left shows `LV 1` and 0 coins, and no save warning.
+- [ ] Play a full match: the rewards card shows XP, coins and a rating, and the badge updates.
+- [ ] Stop and start Play again: level, coins, stats, loadout, number and colour are all kept.
+- [ ] Leave mid-match and rejoin before full time: rewards are paid once, at full time.
+- [ ] In the loadout menu, locked abilities read `LOCKED · LV n` and cannot be equipped.
+- [ ] Buy an ability in the SHOP tab with enough coins: coins drop and it can be equipped.
+      With too few coins the purchase is refused.
+- [ ] Buy and set a signature colour; your dash trail changes on both clients.
+- [ ] Set a shirt number; the name tag above your head shows it.
+- [ ] With API access turned off, the game still runs and shows "Progress is not saving".
+- [ ] The RANKINGS tab fills in within 2 minutes of a rewarded match.
+
 ## Sprint 001 test checklist
 
 Run these in Studio with **Clients and Servers** and 2 players. Watch the server's Output and
@@ -200,10 +295,12 @@ src/
 │   ├── Config/
 │   │   ├── GameConfig      match rules, pitch, teams, formation
 │   │   ├── BalanceConfig   speeds, stamina, ball, shot, pass, tackle, rate limits
-│   │   └── AbilityConfig   abilities, ultimates, slots, power budget, EGO gains and caps
+│   │   ├── AbilityConfig   abilities, ultimates, slots, power budget, EGO gains and caps
+│   │   └── ProgressionConfig levels, rewards, unlocks, colours, data and leaderboard settings
 │   └── Util/
 │       ├── BallMath        pure maths: dribble point, shot/pass/power/curve velocity, pass target, formation
 │       ├── Loadout         pure loadout rules: slot categories, power budget, menu options
+│       ├── Progression     pure maths: levels, rating, match rewards, unlock checks
 │       └── RateLimiter     token bucket
 ├── server/                 → ServerScriptService.EgoStrikersServer
 │   ├── Bootstrap.server    loads services; one ordered Heartbeat step
@@ -215,7 +312,11 @@ src/
 │       ├── EgoService          EGO meter, gains, per-minute caps
 │       ├── AbilityService      loadouts, abilities, cooldowns, Awakening, ultimate modifiers
 │       ├── ScoringService      goal-line check, scorer/assist credit
-│       └── MatchService        teams, slots, phases, timer, score, kickoffs
+│       ├── MatchService        teams, slots, phases, timer, score, kickoffs
+│       ├── GameEventService    one entry point for gameplay events (feeds EGO and the ledger)
+│       ├── DataService         session-locked profiles, autosave, release on leave
+│       ├── ProgressionService  match ledger, rewards, unlocks, shop, cosmetics
+│       └── LeaderboardService  OrderedDataStore boards
 └── client/                 → StarterPlayerScripts.EgoStrikersClient
     ├── ClientBootstrap.client
     └── Controllers/
@@ -225,6 +326,7 @@ src/
         ├── AbilityController ability / Awakening input, readiness, movement prediction
         ├── VfxController     ability and Awakening effects
         ├── LoadoutController loadout menu
+        ├── ProfileController profile, shop, rankings and the rewards card
         └── HUDController     scoreboard, banners, bars, ability tiles, touch buttons
 ```
 
@@ -235,6 +337,9 @@ Remotes (`ReplicatedStorage.Remotes`) are defined in `default.project.json`:
 | `BallRemote` | client → server | `"ChargeStart"` · `"Shoot", aim: Vector3` · `"Pass", aim: Vector3` · `"Tackle"` |
 | `PlayerRemote` | client → server | `"Sprint", held: boolean` |
 | `MatchRemote` | server → all | `"Goal", {scoringTeam, scorer?, assist?, ownGoalBy?, practice}` · `"MatchEnded", {Blue, Red}` |
+| `MatchRemote` | server → one player | `"Rewards", summary` (XP, coins, rating, level-ups) |
+| `ProfileRemote` | client → server | `"UnlockAbility", id` · `"BuyColor", id` · `"SetColor", id` · `"SetNumber", n` |
+| `ProfileRemote` | server → requester | `"Result", ok, message` |
 | `AbilityRemote` | client → server | `"Use", slot: 1-4, aim: Vector3?` · `"Ultimate"` · `"Equip", slot: 1-5, id: string` (5 = ultimate) |
 | `AbilityRemote` | server → clients | `"Fx", abilityId, userId, data?` and `"Awakening", userId, ultimateId` to all · `"EquipResult", ok, reason?` to the requester |
 
@@ -273,8 +378,9 @@ ones to try in playtests:
 - **Phase 3 follow-ups:** sounds, Awakening animations, 2 or 3 more abilities after the first
   balance tests (a Defence-category ability for slot 4 first), and the remaining ultimates from
   the design doc (Emperor's Curve, Spatial Collapse).
-- **Phase 4:** a `DataService` (session-locked DataStore), XP, coins, persistent stats, saved
-  loadouts and ability unlocks (every ability is unlocked for now).
+- **Phase 4 follow-ups:** character customisation beyond number and colour (kits, hair,
+  celebrations), daily and weekly missions, friend and country leaderboards, and data
+  versioning or rollback tools for live operations.
 - **Phase 5:** animations (kick, tackle, celebration), sound, VFX, and authored UI that replaces
   the code-built HUD.
 - **Art:** `StadiumService` skips building if `Workspace` already has a model named `Stadium`.

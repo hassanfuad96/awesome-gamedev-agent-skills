@@ -163,8 +163,18 @@ local function addTeamMarker(player: Player, character: Model)
 	label.TextScaled = true
 	label.TextColor3 = player.Team.TeamColor.Color
 	label.TextStrokeTransparency = 0.3
-	label.Text = player.DisplayName
+	local function refreshLabel()
+		local number = player:GetAttribute("ShirtNumber")
+		label.Text = if type(number) == "number" then `#{number} {player.DisplayName}` else player.DisplayName
+	end
+	refreshLabel()
 	label.Parent = billboard
+
+	-- The number arrives when the profile loads, and can change in the shop.
+	local connection = player:GetAttributeChangedSignal("ShirtNumber"):Connect(refreshLabel)
+	billboard.Destroying:Once(function()
+		connection:Disconnect()
+	end)
 
 	billboard.Parent = head
 end
@@ -211,6 +221,7 @@ local function startNewMatch()
 	end
 	matchRemaining = GameConfig.MatchSeconds
 	kickoffTeam = GameConfig.Teams[1].Name
+	services.ProgressionService.BeginMatch()
 	for _, player in Players:GetPlayers() do
 		services.PlayerService.ResetStats(player)
 		services.PlayerService.ResetStamina(player)
@@ -230,6 +241,8 @@ local function endMatch()
 		results[name] = score
 	end
 	MatchRemote:FireAllClients("MatchEnded", results)
+	-- Rewards once per player per match; each client gets its own "Rewards" summary.
+	services.ProgressionService.FinishMatch(results)
 end
 
 -- Called by ScoringService. The ball is already dead, so this runs once per goal.
@@ -264,10 +277,10 @@ function MatchService.OnGoal(info)
 	end
 	-- EGO before the phase changes: gains only count while Playing.
 	if info.scorer then
-		services.EgoService.AddGain(info.scorer, "Goal")
+		services.GameEventService.Report(info.scorer, "Goal")
 	end
 	if info.assist then
-		services.EgoService.AddGain(info.assist, "Assist")
+		services.GameEventService.Report(info.assist, "Assist")
 	end
 	services.AbilityService.EndAllAwakenings()
 
@@ -326,7 +339,8 @@ function MatchService.Step(_dt: number)
 			startNewMatch()
 		end
 	elseif players == 0 then
-		-- Everyone left mid-match: go back to waiting.
+		-- Everyone left mid-match: go back to waiting. Nobody is rewarded.
+		services.ProgressionService.AbandonMatch()
 		services.BallService.Reset()
 		setPhase("Waiting", 0)
 	elseif phase == "Countdown" then

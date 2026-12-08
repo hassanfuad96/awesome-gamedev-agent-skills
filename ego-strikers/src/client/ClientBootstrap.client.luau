@@ -10,6 +10,7 @@ local InputController = require(controllers.InputController)
 local AbilityController = require(controllers.AbilityController)
 local VfxController = require(controllers.VfxController)
 local LoadoutController = require(controllers.LoadoutController)
+local ProfileController = require(controllers.ProfileController)
 
 local context = {
 	HUD = HUDController,
@@ -19,6 +20,7 @@ local context = {
 	Ability = AbilityController,
 	Vfx = VfxController,
 	Loadout = LoadoutController,
+	Profile = ProfileController,
 }
 
 HUDController.Start(context)
@@ -28,3 +30,4 @@ InputController.Start(context)
 AbilityController.Start(context)
 VfxController.Start(context)
 LoadoutController.Start(context)
+ProfileController.Start(context)

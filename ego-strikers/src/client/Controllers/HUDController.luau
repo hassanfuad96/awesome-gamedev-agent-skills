@@ -39,7 +39,12 @@ local context
 local gui: ScreenGui
 local refs: { [string]: any } = {}
 local touchButtons: { [string]: TextButton }? = nil
-local abilityButtons = { Slots = {} :: { TextButton }, Ego = (nil :: any) :: TextButton, Loadout = (nil :: any) :: TextButton }
+local abilityButtons = {
+	Slots = {} :: { TextButton },
+	Ego = (nil :: any) :: TextButton,
+	Loadout = (nil :: any) :: TextButton,
+	Profile = (nil :: any) :: TextButton,
+}
 local bannerUntil = 0
 
 -- Small builders --------------------------------------------------------------------------
@@ -211,7 +216,7 @@ local function build()
 			Pass = touchButton(pad, "Pass", "PASS", 80, UDim2.fromOffset(80, 210), COLORS.White),
 			Tackle = touchButton(pad, "Tackle", "TACKLE", 80, UDim2.fromOffset(200, 72), COLORS.Red),
 			Sprint = touchButton(pad, "Sprint", "SPRINT", 68, UDim2.fromOffset(92, 118), COLORS.Charge),
-			BallCam = touchButton(gui, "BallCam", "BALL CAM", 58, UDim2.new(1, -46, 0, 46), COLORS.White),
+			BallCam = touchButton(gui, "BallCam", "BALL CAM", 58, UDim2.new(1, -46, 0, 104), COLORS.White),
 		}
 		pad.Parent = gui
 	end
@@ -272,8 +277,8 @@ local function build()
 
 	local loadoutButton = Instance.new("TextButton")
 	loadoutButton.Name = "LoadoutButton"
-	loadoutButton.AnchorPoint = Vector2.new(1, 0)
-	loadoutButton.Position = if isTouch then UDim2.new(1, -86, 0, 22) else UDim2.new(1, -16, 0, 16)
+	-- Left edge, below Roblox's own top bar (menu and chat icons).
+	loadoutButton.Position = UDim2.fromOffset(12, 108)
 	loadoutButton.Size = UDim2.fromOffset(120, 34)
 	loadoutButton.BackgroundColor3 = COLORS.Panel
 	loadoutButton.BackgroundTransparency = 0.15
@@ -290,13 +295,30 @@ local function build()
 	loadoutButton.Parent = gui
 	abilityButtons.Loadout = loadoutButton
 
+	local profileButton = loadoutButton:Clone()
+	profileButton.Name = "ProfileButton"
+	profileButton.Position = loadoutButton.Position + UDim2.fromOffset(0, 40)
+	profileButton.Text = if isTouch then "PROFILE" else "PROFILE (P)"
+	;(profileButton:FindFirstChildOfClass("UIStroke") :: UIStroke).Color = COLORS.Blue
+	profileButton.Parent = gui
+	abilityButtons.Profile = profileButton
+
+	-- Level and coins badge (top left).
+	refs.Badge = label(gui, "Badge", "", UDim2.fromOffset(260, 20), UDim2.fromOffset(12, 64), FONT)
+	refs.Badge.TextXAlignment = Enum.TextXAlignment.Left
+	refs.Badge.TextColor3 = COLORS.Ego
+	refs.Badge.TextStrokeTransparency = 0.5
+	refs.SaveWarning = label(gui, "SaveWarning", "", UDim2.fromOffset(260, 14), UDim2.fromOffset(12, 88))
+	refs.SaveWarning.TextXAlignment = Enum.TextXAlignment.Left
+	refs.SaveWarning.TextColor3 = COLORS.Red
+
 	-- Keyboard hints
 	if UserInputService.KeyboardEnabled then
 		local hint = label(
 			gui,
 			"KeyHints",
-			"Hold LMB/F shoot  ·  E pass  ·  R tackle  ·  Shift sprint  ·  Q Z X V abilities  ·  G Awaken  ·  C ball cam",
-			UDim2.fromOffset(700, 18),
+			"Hold LMB/F shoot  ·  E pass  ·  R tackle  ·  Shift sprint  ·  Q Z X V abilities  ·  G Awaken  ·  C ball cam  ·  L loadout  ·  P profile",
+			UDim2.fromOffset(860, 18),
 			UDim2.new(0, 12, 1, -28)
 		)
 		hint.TextXAlignment = Enum.TextXAlignment.Left
@@ -451,6 +473,15 @@ local function update()
 	end
 
 	updateAbilities()
+
+	-- Profile badge.
+	local status = localPlayer:GetAttribute("DataStatus")
+	if status == "Loading" or status == nil then
+		refs.Badge.Text = "Loading profile..."
+	else
+		refs.Badge.Text = `LV {localPlayer:GetAttribute("Level") or 1}  ·  {localPlayer:GetAttribute("Coins") or 0} coins`
+	end
+	refs.SaveWarning.Text = if status == "NotSaving" then "Progress not saving this session" else ""
 
 	-- Contextual buttons: dim what you cannot do right now.
 	if touchButtons then
