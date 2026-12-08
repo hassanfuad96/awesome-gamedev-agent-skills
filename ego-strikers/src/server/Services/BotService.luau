@@ -58,6 +58,7 @@ local BOTS, BOT, difficulty =
 local KEEPER = BalanceConfig.Goalkeeper
 local PASS = BalanceConfig.Pass
 local SHOT = BalanceConfig.Shot
+local HEADER = BalanceConfig.Header
 local MOVEMENT = BalanceConfig.Movement
 local STAMINA = BalanceConfig.Stamina
 local AbilityConfig = require(Shared.Config.AbilityConfig)
@@ -117,6 +118,8 @@ type Bot = {
 	hadBall: boolean,
 	gotBallAt: number,
 	tackleReadyAt: number,
+	headerReadyAt: number,
+	jumpReadyAt: number,
 	-- Keeper only.
 	diveReadyAt: number,
 	boostUntil: number,
@@ -183,7 +186,9 @@ local function setUpHumanoid(humanoid: Humanoid)
 	humanoid.WalkSpeed = MOVEMENT.WalkSpeed
 	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
-	humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
+	humanoid.UseJumpPower = false
+	humanoid.JumpHeight = BalanceConfig.Bots.JumpHeight
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, BalanceConfig.Bots.JumpEnabled)
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
@@ -408,6 +413,8 @@ local function spawnBot(team, index: number)
 		hadBall = false,
 		gotBallAt = 0,
 		tackleReadyAt = 0,
+		headerReadyAt = 0,
+		jumpReadyAt = 0,
 		diveReadyAt = 0,
 		boostUntil = 0,
 		threatSince = nil,
@@ -1064,6 +1071,84 @@ local function carry(bot: Bot, t: number)
 	moveTowards(bot, position + direction * 12, paceFor(bot, true, true))
 end
 
+-- Headers and jumps, checked every frame because a ball in the air passes a head quickly.
+-- With the ball at its head the bot heads it at goal (in range) or to a teammate; with a
+-- ball about to arrive too high to reach standing, it jumps.
+local function aerial(bot: Bot, t: number)
+	if not BOTS.HeadersEnabled or not HEADER.Enabled or t < bot.stunnedUntil or standingStill() then
+		return
+	end
+	local ballService = services.BallService
+	if not ballService.IsLive() or ballService.GetPossession() ~= nil then
+		return
+	end
+	local ball = ballService.GetBall()
+	local ballPosition = ball.Position
+	local rootPosition = bot.root.Position
+	local feetY = rootPosition.Y - bot.root.Size.Y / 2 - bot.humanoid.HipHeight
+	local height = ballPosition.Y - feetY
+	if height < HEADER.MinBallHeight then
+		return
+	end
+
+	local head = rootPosition + Vector3.new(0, HEADER.HeadHeight, 0)
+	if (ballPosition - head).Magnitude <= HEADER.Reach then
+		if t < bot.headerReadyAt or t < bot.noCatchUntil then
+			return
+		end
+		bot.headerReadyAt = t + HEADER.CooldownSeconds
+		if rng:NextNumber() >= BOTS.HeaderChance then
+			return -- mistimed it
+		end
+		local goal = Vector3.new(-bot.side * PITCH.Length / 2, 0, 0)
+		local toGoal = BallMath.flat(goal - rootPosition)
+		local airborne = bot.humanoid.FloorMaterial == Enum.Material.Air
+		if toGoal.Magnitude <= BOTS.HeaderShootRange then
+			local halfMouth = PITCH.GoalWidth / 2 - 2.5
+			local aimPoint = goal + Vector3.new(0, 0, rng:NextNumber(-halfMouth, halfMouth))
+			local aim = BallMath.flatUnit(aimPoint - ballPosition) or Vector3.new(-bot.side, 0, 0)
+			local side = Vector3.new(-aim.Z, 0, aim.X) * rng:NextNumber(-1, 1) * BOTS.HeaderSpread
+			local speed = HEADER.ShotSpeed * (if airborne then HEADER.JumpSpeedBonus else 1)
+			-- Headed down, as a striker would.
+			ballService.BotHeader(bot, (aim + side).Unit * speed + Vector3.new(0, -HEADER.ShotLoft, 0), "Shot")
+			return
+		end
+		local teammates, opponents = everyoneElse(bot)
+		local target =
+			KeeperBrain.chooseThrowTarget(rootPosition, bot.side, teammates, opponents, BOTS.PassRange, BOTS.PassMinSpace)
+		if target then
+			local tuning = table.clone(PASS)
+			tuning.MinSpeed *= HEADER.PassSpeedMultiplier
+			tuning.MaxSpeed *= HEADER.PassSpeedMultiplier
+			tuning.Loft = HEADER.PassLoft
+			ballService.BotHeader(bot, BallMath.passVelocity(ballPosition, target.position, target.velocity, tuning), "Pass")
+		else
+			-- Nobody free: head it on up the pitch.
+			local direction = Vector3.new(-bot.side, 0, rng:NextNumber(-0.4, 0.4)).Unit
+			local speed = PASS.NoTargetSpeed * HEADER.PassSpeedMultiplier
+			ballService.BotHeader(bot, direction * speed + Vector3.new(0, HEADER.PassLoft, 0), "Pass")
+		end
+		return
+	end
+
+	-- Jump for a ball that will pass over the head in a moment.
+	if not BOTS.JumpEnabled or t < bot.jumpReadyAt or bot.humanoid.FloorMaterial == Enum.Material.Air then
+		return
+	end
+	local lead = BOTS.JumpLeadSeconds
+	local velocity = ball.AssemblyLinearVelocity
+	local future = ballPosition + velocity * lead - Vector3.new(0, 0.5 * workspace.Gravity * lead * lead, 0)
+	local futureHeight = future.Y - feetY
+	if futureHeight < BOTS.JumpMinBallHeight or futureHeight > BOTS.JumpMaxBallHeight then
+		return
+	end
+	if BallMath.flat(future - rootPosition).Magnitude > HEADER.Reach then
+		return
+	end
+	bot.jumpReadyAt = t + BOTS.JumpCooldownSeconds
+	bot.humanoid.Jump = true
+end
+
 local function thinkOutfield(bot: Bot, t: number, pressers: { [Bot]: boolean })
 	local ballService = services.BallService
 	if t < bot.stunnedUntil or standingStill() then
@@ -1212,6 +1297,7 @@ function BotService.Step(dt: number)
 		animate(bot)
 		if not bot.keeper then
 			updateBody(bot, dt, t)
+			aerial(bot, t)
 		end
 		if bot.keeper then
 			thinkKeeper(bot) -- every frame: a keeper has to react quickly

@@ -640,7 +640,17 @@ air next to your head (at least 3.6 studs above your feet and within 3.8 of your
 
 Jump to reach balls that are too high standing. The server checks the distance and applies a
 0.5-second cooldown; a header counts as a shot or pass for goals, assists and saves. Numbers
-are in `BalanceConfig.Header`. Bots do not jump or head the ball.
+are in `BalanceConfig.Header`.
+
+**Bots** head and jump too (outfield bots only; keepers catch):
+
+- A loose ball in the air by a bot's head is headed at goal inside 50 studs of it, otherwise
+  to a free teammate, otherwise on up the pitch.
+- A bot jumps when the ball will pass 6.8 to 13.5 studs above its feet within about a
+  quarter of a second, then heads it in the air (15% harder).
+- `Bots.HeaderChance` is the chance it wins each header: Easy 0.3, Normal 0.6, Hard 0.8,
+  Legend 0.95. `Bots.HeadersEnabled` and `Bots.JumpEnabled` turn the two off.
+- Bots have no jump animation; they rise in their run or idle pose and nod for the header.
 
 - [ ] Space jumps; with the ball at your feet it stays on the ground.
 - [ ] Punt the ball up as a keeper (or have a friend do it), stand under it and press shoot as
@@ -648,6 +658,8 @@ are in `BalanceConfig.Header`. Bots do not jump or head the ball.
 - [ ] Jump and head a ball that is too high to reach standing.
 - [ ] Press pass instead: it goes to a teammate.
 - [ ] Pressing shoot with no ball nearby does nothing.
+- [ ] Punt a high ball towards a group of bots: one jumps and heads it, near goal at the goal.
+- [ ] On Easy bots miss most headers; on Legend almost none.
 - [ ] On a phone there is a JUMP button and Roblox's own jump button is hidden.
 
 ## Goalkeepers

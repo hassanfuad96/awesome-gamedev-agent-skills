@@ -62,7 +62,7 @@ local BalanceConfig = {
 
 	-- Headers. A loose ball in the air near a player's head can be headed with the shoot
 	-- button (at goal, where the camera aims) or the pass button (to a teammate). Jump
-	-- (Space / A / JUMP) to reach higher balls. Bots do not head the ball.
+	-- (Space / A / JUMP) to reach higher balls. Bots head and jump too (see Bots).
 	Header = table.freeze({
 		Enabled = true,
 		HeadHeight = 2, -- head centre above the middle of the character
@@ -200,6 +200,19 @@ local BalanceConfig = {
 		TackleCooldownSeconds = 1.6,
 		TackleChance = 0.6, -- chance to commit each time it is in range and ready
 
+		-- In the air. Outfield bots head a loose ball that reaches their head, and jump for
+		-- one that is coming in too high (Header has the shared reach and speeds).
+		HeadersEnabled = true,
+		HeaderChance = 0.6, -- chance to win each header it could reach
+		HeaderShootRange = 50, -- heads at goal inside this distance, otherwise to a teammate
+		HeaderSpread = 0.2, -- sideways error on a headed shot (0 = on line)
+		JumpEnabled = true,
+		JumpHeight = 7.2,
+		JumpLeadSeconds = 0.28, -- jumps when the ball will arrive in this long
+		JumpMinBallHeight = 6.8, -- ball centre above the feet; lower balls need no jump
+		JumpMaxBallHeight = 13.5,
+		JumpCooldownSeconds = 1.2,
+
 		-- On the ball.
 		DecisionDelaySeconds = 0.45, -- after receiving, before it will pass or shoot
 		ShootRange = 62,
@@ -241,6 +254,7 @@ local BalanceConfig = {
 					ThinkSeconds = 0.25,
 					Pressers = 1,
 					TackleChance = 0.35,
+					HeaderChance = 0.3,
 					TackleCooldownSeconds = 2.4,
 					DecisionDelaySeconds = 0.8,
 					ShootRange = 50,
@@ -263,6 +277,7 @@ local BalanceConfig = {
 				Bots = table.freeze({
 					ThinkSeconds = 0.1,
 					TackleChance = 0.8,
+					HeaderChance = 0.8,
 					TackleCooldownSeconds = 1.2,
 					DecisionDelaySeconds = 0.3,
 					ShootRange = 68,
@@ -286,6 +301,7 @@ local BalanceConfig = {
 					ThinkSeconds = 0.08,
 					Pressers = 3,
 					TackleChance = 0.95,
+					HeaderChance = 0.95,
 					TackleCooldownSeconds = 0.9,
 					DecisionDelaySeconds = 0.2,
 					ShootRange = 72,

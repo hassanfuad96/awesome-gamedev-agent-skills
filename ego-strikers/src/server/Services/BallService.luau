@@ -1109,6 +1109,51 @@ function BallService.BotKick(bot: BotKeeper, velocity: Vector3, kind: string, op
 	return true
 end
 
+-- True if a loose ball is in the air within heading reach of a character at `rootPosition`
+-- whose feet are at `feetY`. The same test for players and bots.
+local function inHeaderReach(rootPosition: Vector3, feetY: number): boolean
+	local ballPosition = ball.Position
+	if ballPosition.Y - feetY < HEADER.MinBallHeight then
+		return false
+	end
+	local head = rootPosition + Vector3.new(0, HEADER.HeadHeight, 0)
+	return (ballPosition - head).Magnitude <= HEADER.Reach
+end
+
+-- A bot heads a loose ball that is in the air by its head. kind: "Pass" or "Shot".
+function BallService.BotHeader(bot: BotKeeper, velocity: Vector3, kind: string): boolean
+	if not HEADER.Enabled or not live or not playEnabled or not BallMath.isFiniteVector(velocity) then
+		return false
+	end
+	if carrier ~= nil or botHolder ~= nil or handHeld then
+		return false
+	end
+	local feetY = BallMath.groundY(bot.root.CFrame, bot.root.Size, bot.humanoid.HipHeight)
+	if not inHeaderReach(bot.root.Position, feetY) then
+		return false
+	end
+	ball.AssemblyLinearVelocity = velocity
+	ball.AssemblyAngularVelocity = BallMath.rollingAngularVelocity(velocity, RADIUS)
+	bot.noCatchUntil = now() + BALL.KickerImmunitySeconds
+	curve = nil
+	ball:SetAttribute("ShotStyle", "")
+	pushTouch(nil, bot.teamName, bot.model.Name)
+	lastKick = {
+		player = nil,
+		botName = bot.model.Name,
+		teamName = bot.teamName,
+		kind = kind,
+		time = now(),
+		onTargetAwarded = false,
+	}
+	BallRemote:FireAllClients("Action", "Kick", 0, {
+		botName = bot.model.Name,
+		kind = "Header",
+		power = math.clamp(velocity.Magnitude / SHOT.MaxSpeed, 0, 1),
+	})
+	return true
+end
+
 -- A bot tries to win the ball from whoever has it at their feet. Same range and facing
 -- rules as a player's tackle. Returns true if it won the ball.
 function BallService.BotTackle(bot: BotKeeper): boolean
