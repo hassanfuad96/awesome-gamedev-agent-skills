@@ -8,6 +8,25 @@ local function freezeList(list)
 	return table.freeze(list)
 end
 
+-- Pitch sizes in studs. 1 stud is roughly 0.28 m, and a Roblox character is about 1.5 m
+-- tall on that scale, so "Full" is a real 105 x 68 m football pitch with a real-size goal.
+-- Length is along X, Width along Z. PenaltyDepth / PenaltyWidth are the painted box only
+-- (there are no penalty rules yet).
+local PITCH_SIZES = {
+	-- 105 x 68 m. Built for 11 a side: with 5 a side there is a lot of open grass.
+	Full = { Length = 375, Width = 243, GoalWidth = 26, GoalHeight = 9, CenterCircleRadius = 33, PenaltyDepth = 59, PenaltyWidth = 144 },
+	-- 60 x 40 m, a 7-a-side pitch. A good fit for 5 a side with room to run.
+	SevenASide = { Length = 214, Width = 143, GoalWidth = 24, GoalHeight = 9, CenterCircleRadius = 21, PenaltyDepth = 36, PenaltyWidth = 90 },
+	-- 39 x 23.5 m, the original arena. Fast and crowded.
+	Futsal = { Length = 140, Width = 84, GoalWidth = 24, GoalHeight = 9, CenterCircleRadius = 12, PenaltyDepth = 20, PenaltyWidth = 40 },
+}
+
+-- Change this one line to change the pitch. Everything else (walls, goals, markings, spawn
+-- positions, goal detection, movement bounds) follows from it.
+local PITCH_SIZE = "Full"
+
+local size = PITCH_SIZES[PITCH_SIZE]
+
 local GameConfig = {
 	TeamSize = 5,
 
@@ -29,27 +48,31 @@ local GameConfig = {
 		{ Name = "Red", Color = BrickColor.new("Really red"), Side = 1 },
 	}),
 
-	-- Studs. 1 stud is roughly 0.28 m, so this is a futsal-sized arena.
+	PitchSize = PITCH_SIZE,
 	Pitch = table.freeze({
-		Length = 140, -- along X
-		Width = 84, -- along Z
+		Length = size.Length, -- along X
+		Width = size.Width, -- along Z
 		FloorY = 0,
 		WallHeight = 6,
 		BarrierHeight = 45, -- invisible walls keep high balls in the arena
-		GoalWidth = 24,
-		GoalHeight = 9,
+		GoalWidth = size.GoalWidth,
+		GoalHeight = size.GoalHeight,
 		GoalDepth = 7,
-		CenterCircleRadius = 12,
+		CenterCircleRadius = size.CenterCircleRadius,
+		PenaltyDepth = size.PenaltyDepth,
+		PenaltyWidth = size.PenaltyWidth,
 	}),
 
-	-- Formation slots, as distance from the halfway line into the team's own half (Depth)
-	-- and lateral offset seen from the team's attacking direction (negative = left).
+	-- Formation slots as fractions of the pitch, so they fit any pitch size.
+	-- Depth: 0 = halfway line, 1 = the team's own goal line.
+	-- Lateral: -1 = left touchline, 1 = right, seen from the team's attacking direction.
+	-- KickoffDepth is in studs: the striker of the team kicking off stands on the centre spot.
 	Formation = freezeList({
-		{ Role = "Striker", Depth = 14, Lateral = 0, KickoffDepth = 3.5 },
-		{ Role = "Left Wing", Depth = 20, Lateral = -22 },
-		{ Role = "Right Wing", Depth = 20, Lateral = 22 },
-		{ Role = "Midfielder", Depth = 34, Lateral = 0 },
-		{ Role = "Defender", Depth = 54, Lateral = 0 },
+		{ Role = "Striker", Depth = 0.2, Lateral = 0, KickoffDepth = 3.5 },
+		{ Role = "Left Wing", Depth = 0.29, Lateral = -0.52 },
+		{ Role = "Right Wing", Depth = 0.29, Lateral = 0.52 },
+		{ Role = "Midfielder", Depth = 0.49, Lateral = 0 },
+		{ Role = "Defender", Depth = 0.77, Lateral = 0 },
 	}),
 }
 

@@ -129,11 +129,13 @@ end
 local function slotCFrame(teamName: string, index: number): CFrame
 	local info = teamInfo[teamName]
 	local slot = GameConfig.Formation[index] or GameConfig.Formation[#GameConfig.Formation]
-	local depth = slot.Depth
+	-- Slots are fractions of the pitch; turn them into studs.
+	local pitch = GameConfig.Pitch
+	local depth = slot.Depth * pitch.Length / 2
 	if index == 1 and teamName == kickoffTeam and slot.KickoffDepth then
 		depth = slot.KickoffDepth
 	end
-	local floorPosition = BallMath.formationPosition(info.Side, depth, slot.Lateral, GameConfig.Pitch.FloorY)
+	local floorPosition = BallMath.formationPosition(info.Side, depth, slot.Lateral * pitch.Width / 2, pitch.FloorY)
 	local position = floorPosition + Vector3.new(0, 3.5, 0) -- standing height for R15 and R6
 	local facing = position + Vector3.new(-info.Side, 0, 0) -- towards the opponent goal
 	return CFrame.lookAt(position, facing)

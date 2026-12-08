@@ -31,7 +31,7 @@ Rojo syncs it into Studio.
 
 | Area | Done in this sprint |
 |---|---|
-| Arena | Futsal-size pitch (140 × 84 studs) with markings, rebound walls, invisible ball barriers and two goals with nets. Built at startup by `StadiumService`. |
+| Arena | A full-size pitch by default (375 × 243 studs, about 105 × 68 m); see [Pitch size](#pitch-size). It has markings, rebound walls, invisible ball barriers and two goals with nets. Built at startup by `StadiumService`. |
 | Ball | A server-owned physics ball with three states: free (rolls with drag), held (dribbling) and dead (after a goal). One owner at a time. |
 | Dribbling | The ball stays in front of the carrier's feet and runs further ahead at speed. The carrier sees a local copy of the ball, so dribbling has no lag. |
 | Passing | Aim with the camera. The server picks the teammate inside a 45° cone and leads the pass to where they are running. With no teammate in the cone, the ball goes along the aim. |
@@ -600,6 +600,25 @@ attribute.
   jitter. Roblox's Server Authority mode would close the gap fully.
   Server Authority is a whole-project change, so it should be a deliberate decision, not a
   side effect of another task.
+
+## Pitch size
+
+One line in `src/shared/Config/GameConfig.luau` sets the pitch: `local PITCH_SIZE = "Full"`.
+Walls, goals, markings, spawn positions, goal detection and movement bounds all follow it.
+
+| Preset | Studs | Real size | Goal (studs) | Notes |
+|---|---|---|---|---|
+| `Full` (default) | 375 × 243 | 105 × 68 m | 26 × 9 | A real football pitch. Made for 11 a side; with 5 a side it is very open. |
+| `SevenASide` | 214 × 143 | 60 × 40 m | 24 × 9 | Fits 5 a side with room to run. |
+| `Futsal` | 140 × 84 | 39 × 23.5 m | 24 × 9 | The original arena. Fast and crowded. |
+
+The scale is 1 stud ≈ 0.28 m. Sprint speed (26 studs/s, about 7 m/s) is close to a real
+player's, so crossing the full pitch takes about 14 seconds at a sprint.
+
+Passing and shooting were tuned on the futsal pitch and have not been changed: a pass rolls
+about 90 studs and targets teammates within 90, which is a quarter of the full pitch. For a
+long-ball game on `Full`, raise `Pass.MaxRange`, `Pass.MaxSpeed` and `Shot.MaxSpeed` in
+`BalanceConfig`, or lower `Ball.GroundDragPerSecond`.
 
 ## Tuning
 

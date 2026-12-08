@@ -77,11 +77,11 @@ local function buildMarkings(parent: Instance)
 		)
 	end
 
-	-- Penalty areas: 20 deep, goal width + 16 wide.
+	-- Penalty areas, sized by the pitch preset.
 	for _, side in { -1, 1 } do
 		local lineX = side * hx
-		local boxX = side * (hx - 20)
-		local boxZ = P.GoalWidth / 2 + 8
+		local boxX = side * (hx - P.PenaltyDepth)
+		local boxZ = P.PenaltyWidth / 2
 		line(folder, "PenaltyArea", Vector3.new(lineX, y, -boxZ), Vector3.new(boxX, y, -boxZ), w)
 		line(folder, "PenaltyArea", Vector3.new(lineX, y, boxZ), Vector3.new(boxX, y, boxZ), w)
 		line(folder, "PenaltyArea", Vector3.new(boxX, y, -boxZ), Vector3.new(boxX, y, boxZ), w)
@@ -208,7 +208,8 @@ local function build(): Model
 	stadium.Name = "Stadium"
 
 	-- Floor covers the pitch and the goal recesses. Striped for depth cues.
-	local stripes = 10
+	-- About one stripe every 15 studs, and an even number so both halves match.
+	local stripes = math.max(2, math.floor(P.Length / 30 + 0.5) * 2)
 	local stripeLength = (P.Length + 2 * P.GoalDepth + 8) / stripes
 	local floorStart = -(P.Length / 2 + P.GoalDepth + 4)
 	for i = 0, stripes - 1 do
