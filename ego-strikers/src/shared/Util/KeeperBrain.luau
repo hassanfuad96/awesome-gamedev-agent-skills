@@ -1,5 +1,5 @@
 -- Decisions for AI goalkeepers. Pure maths, no Instances, so it can be unit tested.
--- KeeperBotService moves the bots; BallService decides what they catch.
+-- BotService moves the bots; BallService decides what they catch.
 --
 -- Positions are world space. `side` is the end the keeper defends: -1 or 1 along X.
 
