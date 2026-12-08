@@ -206,6 +206,16 @@ local BalanceConfig = {
 	BotDifficulty = table.freeze({
 		Level = "Normal",
 		Order = table.freeze({ "Easy", "Normal", "Hard", "Legend" }), -- easiest first
+		-- Players choose the level in the Settings menu. Everyone on the server gets one
+		-- vote; the most-voted level wins (BotDifficulty.tally has the tie rules).
+		Choice = table.freeze({
+			Enabled = true,
+			-- On a private server, the owner's choice wins outright while they are there.
+			PrivateServerOwnerDecides = true,
+			-- A change waits for the end of the match, because it replaces every bot.
+			-- A player who is alone on the server gets it at once.
+			ImmediateWhenAlone = true,
+		}),
 		Levels = table.freeze({
 			-- Slow to react, misses tackles and shots, no skill moves to speak of, never Awakens.
 			Easy = table.freeze({

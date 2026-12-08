@@ -578,6 +578,7 @@ Remotes (`ReplicatedStorage.Remotes`) are defined in `default.project.json`:
 | `PlayerRemote` | client → server | `"Sprint", held: boolean` |
 | `MatchRemote` | server → all | `"Goal", {scoringTeam, scorer?, assist?, ownGoalBy?, practice}` · `"MatchEnded", {Blue, Red}` |
 | `MatchRemote` | server → one player | `"Rewards", summary` (XP, coins, rating, level-ups) |
+| `MatchRemote` | client → server | `"VoteBotDifficulty", levelName` (`""` withdraws the vote) |
 | `ProfileRemote` | client → server | `"UnlockAbility", id` · `"BuyColor", id` · `"SetColor", id` · `"SetNumber", n` · `"SetSetting", key, value` |
 | `ProfileRemote` | server → requester | `"Result", ok, message` |
 | `MatchmakingRemote` | client → server | `"Queue"` · `"Cancel"` · `"Rejoin"` · `"Abandon"` |
@@ -784,7 +785,25 @@ Difficulty changes how well bots decide and how often they make mistakes. It nev
 them more than a player has: no level raises speed above a player's, or reach, shot power,
 tackle range or stamina. Both teams' bots use the same level.
 
-**Choosing the level.**
+**Players choose in the Settings menu** (O, or the SETTINGS button). Under the sliders
+there is a "Bot difficulty" row with a button per level:
+
+- Everyone on the server has one vote. Press a level to vote for it; press it again to take
+  the vote back. Each button shows how many votes it has, and yours is highlighted.
+- The level with the most votes wins. On a tie the current level stays if it is one of the
+  tied ones; otherwise the easier level wins, so a split vote never makes the game harder.
+- Changing level replaces every bot, so a change waits for the end of the match. The menu
+  says what is coming ("Hard from the next match"). If you are alone on the server it
+  changes at once.
+- On a private server the owner's choice wins outright while they are there.
+- Votes last for the visit; they are not saved.
+
+The server checks every vote (a real level name, rate limited) and does the counting, in
+`BotService`; the rules are the pure function `BotDifficulty.tally`, which is unit tested.
+`BotDifficulty.Choice` in `BalanceConfig` has the switches: `Enabled`,
+`PrivateServerOwnerDecides` and `ImmediateWhenAlone`.
+
+**Other ways to set the level.**
 
 - The level a server starts on: `BotDifficulty.Level` in `BalanceConfig` (default `"Normal"`).
 - While the game runs, from the server: set the `BotDifficulty` attribute on
@@ -799,9 +818,9 @@ tackle range or stamina. Both teams' bots use the same level.
   stamina start fresh). A name that is not a level is ignored and the attribute is put back.
 - From your own server code: `BotService.SetDifficulty("Hard")` and `BotService.GetDifficulty()`.
 
-The stats overlay (K) shows the level in use. There is no in-game menu for players to
-change it: on a shared server one player should not set it for everyone, so who may choose
-(a vote, the private-server owner, a separate practice mode) is left to you.
+  If players have voted, their vote takes over again the next time its result changes.
+
+The stats overlay (K) shows the level in use.
 
 To add or adjust a level, edit `BotDifficulty.Levels`; list any new level in `Order`. A unit
 test checks that every override names a setting that exists.
@@ -895,6 +914,9 @@ Known limits:
 - [ ] To test quickly, set `EGO.Gains.Pass` high in `AbilityConfig` for one run so meters fill in seconds.
 - [ ] The stats overlay (K) shows `Bots  Normal`. From the server view, set the `BotDifficulty` attribute to `Easy`: the bots are replaced, the Output prints the new level, and they tackle and shoot worse and never Awaken.
 - [ ] Set it to `Legend`: three bots go to the ball and they rarely miss a tackle. Set it to `Nonsense`: nothing changes and the attribute goes back.
+- [ ] Open Settings (O): the "Bot difficulty" row shows four levels. Alone, press HARD: it highlights with "1", the bots are replaced at once, and the line reads "Bots are on Hard".
+- [ ] Press HARD again: the vote is withdrawn and the level stays where it is.
+- [ ] Two players during a match: one votes Easy. The line reads "Easy from the next match" and the bots change when the match ends. Each then votes for a different level: the easier one wins.
 - [ ] Play alone: both teams line up with 11 (you, nine numbered bots and a `GK BOT` on yours).
 - [ ] After kickoff the nearest bots go to the ball and the rest keep their shape.
 - [ ] A bot with the ball dribbles towards the other goal, passes when you close it down, and shoots near the box.
@@ -942,8 +964,8 @@ ones to try in playtests:
 
 - **Goalkeeper follow-ups:** a way to choose who plays in goal, penalties, goal kicks and
   corners.
-- **Bot follow-ups:** uploaded shirt textures and hair accessories, a way for players to
-  choose the difficulty, rewards scaled by difficulty, off-the-ball runs, and reduced rewards for matches against bots.
+- **Bot follow-ups:** uploaded shirt textures and hair accessories, remembering a player's
+  difficulty vote between visits, rewards scaled by difficulty, off-the-ball runs, and reduced rewards for matches against bots.
 - **Phase 2 follow-ups:** parties, skill-based matching, region preference, a penalty for
   abandoning, and restoring the EGO meter on rejoin.
 - **Phase 3 follow-ups:** sounds, Awakening animations, 2 or 3 more abilities after the first

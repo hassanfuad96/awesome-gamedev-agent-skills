@@ -29,7 +29,8 @@
 -- fire at once: BotBrain.shouldAwaken waits for a moment the ultimate is good for.
 --
 -- Difficulty: BalanceConfig.BotDifficulty has levels (Easy, Normal, Hard, Legend) that
--- override the tuning. The level is the BotDifficulty attribute on MatchState.
+-- override the tuning. The level is the BotDifficulty attribute on MatchState. Players
+-- vote for a level from the Settings menu (MatchRemote "VoteBotDifficulty").
 --
 -- Bots earn nothing and are credited with nothing (no XP, stats, goals or assists).
 -- Tuning: BalanceConfig.Bots and BalanceConfig.GoalkeeperBot.
@@ -49,6 +50,8 @@ local BotAppearance = require(script.Parent.Parent:WaitForChild("Bots"):WaitForC
 
 local BotDifficulty = require(Shared.Util.BotDifficulty)
 local MatchState = ReplicatedStorage:WaitForChild("MatchState")
+local MatchRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("MatchRemote")
+local CHOICE = BalanceConfig.BotDifficulty.Choice
 -- Outfield and keeper tuning for the current difficulty level (see applyDifficulty).
 local BOTS, BOT, difficulty =
 	BotDifficulty.resolve(BalanceConfig.BotDifficulty, nil, BalanceConfig.Bots, BalanceConfig.GoalkeeperBot)
@@ -469,7 +472,80 @@ local function checkDifficulty()
 	end
 end
 
+-- Player choice -------------------------------------------------------------------------------
+
+local votes: { [Player]: string } = {}
+local lastWinner: string? = nil -- the last vote result acted on
+
+-- The level the players on this server want right now.
+local function votedLevel(): string
+	if CHOICE.PrivateServerOwnerDecides and game.PrivateServerOwnerId ~= 0 then
+		local owner = Players:GetPlayerByUserId(game.PrivateServerOwnerId)
+		if owner and votes[owner] then
+			return votes[owner]
+		end
+	end
+	local list = {}
+	for _, vote in votes do
+		table.insert(list, vote)
+	end
+	return BotDifficulty.tally(BalanceConfig.BotDifficulty, list, difficulty)
+end
+
+-- Act on the vote. A new result is applied between matches, or at once for a lone player;
+-- until then it is published as BotDifficultyNext so the menu can show it.
+local function checkVotes()
+	if not CHOICE.Enabled or next(votes) == nil then
+		if MatchState:GetAttribute("BotDifficultyNext") ~= "" then
+			MatchState:SetAttribute("BotDifficultyNext", "")
+		end
+		return
+	end
+	local winner = votedLevel()
+	if winner == difficulty then
+		lastWinner = winner
+		MatchState:SetAttribute("BotDifficultyNext", "")
+		return
+	end
+	if winner == lastWinner and MatchState:GetAttribute("BotDifficultyNext") == "" then
+		return -- already acted on; the level was changed again some other way
+	end
+	local phase = services.MatchService.GetPhase()
+	local betweenMatches = phase == "Waiting" or phase == "Ended"
+	local alone = CHOICE.ImmediateWhenAlone and #Players:GetPlayers() <= 1
+	if betweenMatches or alone then
+		lastWinner = winner
+		MatchState:SetAttribute("BotDifficultyNext", "")
+		MatchState:SetAttribute("BotDifficulty", winner) -- checkDifficulty applies it
+	else
+		MatchState:SetAttribute("BotDifficultyNext", winner)
+	end
+end
+
+local function onMatchRemote(player: Player, action: unknown, payload: unknown)
+	if not services.AntiExploitService.Allow(player, "MatchRemote") then
+		return
+	end
+	if action ~= "VoteBotDifficulty" then
+		services.AntiExploitService.Reject(player, "unknown MatchRemote action")
+		return
+	end
+	if not CHOICE.Enabled then
+		return
+	end
+	if payload == "" then
+		votes[player] = nil -- withdraw
+		player:SetAttribute("BotDifficultyVote", "")
+	elseif BotDifficulty.isLevel(BalanceConfig.BotDifficulty, payload) then
+		votes[player] = payload :: string
+		player:SetAttribute("BotDifficultyVote", payload)
+	else
+		services.AntiExploitService.Reject(player, "unknown bot difficulty")
+	end
+end
+
 local function sync()
+	checkVotes()
 	checkDifficulty()
 	if templateState == "Loading" then
 		if now() - templateRequestedAt < TEMPLATE_TIMEOUT_SECONDS then
@@ -1064,6 +1140,11 @@ end
 
 function BotService.Start()
 	MatchState:SetAttribute("BotDifficulty", difficulty)
+	MatchState:SetAttribute("BotDifficultyNext", "")
+	MatchRemote.OnServerEvent:Connect(onMatchRemote)
+	Players.PlayerRemoving:Connect(function(player)
+		votes[player] = nil
+	end)
 	local created = Instance.new("Folder")
 	created.Name = "Bots"
 	created.Parent = Workspace

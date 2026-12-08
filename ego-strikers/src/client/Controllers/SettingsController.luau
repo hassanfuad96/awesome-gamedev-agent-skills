@@ -1,4 +1,5 @@
--- Settings menu (O, or the SETTINGS button): volume sliders, camera shake and reduced effects.
+-- Settings menu (O, or the SETTINGS button): volume sliders, camera shake and reduced effects,
+-- and the vote for how good the bots are (one vote per player; the server counts them).
 -- Values live in the player's saved profile. The server publishes them as the JSON attribute
 -- "Settings"; a change is applied locally at once and sent to the server to be saved.
 
@@ -10,9 +11,13 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ProgressionConfig = require(Shared.Config.ProgressionConfig)
+local BOT_DIFFICULTY = require(Shared.Config.BalanceConfig).BotDifficulty
 local UiFx = require(script.Parent.Parent:WaitForChild("Util"):WaitForChild("UiFx"))
 
 local ProfileRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("ProfileRemote")
+local MatchRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("MatchRemote")
+local MatchState = ReplicatedStorage:WaitForChild("MatchState")
+local DIFFICULTY_HEIGHT = if BOT_DIFFICULTY.Choice.Enabled then 96 else 0
 
 local localPlayer = Players.LocalPlayer
 
@@ -126,6 +131,70 @@ local function button(parent: Instance, text: string, size: UDim2, position: UDi
 	return b
 end
 
+-- Bot difficulty: one button per level. Each shows how many players voted for it; yours is
+-- highlighted, and pressing it again withdraws the vote. The line below says what the
+-- bots are on now and what the vote will change it to.
+local function buildDifficulty(panel: Frame, y: number)
+	label(panel, "Bot difficulty", UDim2.fromOffset(200, 20), UDim2.fromOffset(18, y + 8))
+	local status = label(panel, "", UDim2.fromOffset(424, 16), UDim2.fromOffset(18, y + 72))
+	status.TextColor3 = MUTED
+
+	local levels = BOT_DIFFICULTY.Order
+	local width = math.floor((424 - (#levels - 1) * 6) / #levels)
+	local buttons: { [string]: TextButton } = {}
+	for index, name in levels do
+		local b = button(panel, string.upper(name), UDim2.fromOffset(width, 34), UDim2.fromOffset(18 + (index - 1) * (width + 6), y + 34))
+		buttons[name] = b
+		b.Activated:Connect(function()
+			local mine = localPlayer:GetAttribute("BotDifficultyVote")
+			MatchRemote:FireServer("VoteBotDifficulty", if mine == name then "" else name)
+		end)
+	end
+
+	local function refresh()
+		local counts: { [string]: number } = {}
+		for _, player in Players:GetPlayers() do
+			local vote = player:GetAttribute("BotDifficultyVote")
+			if type(vote) == "string" and vote ~= "" then
+				counts[vote] = (counts[vote] or 0) + 1
+			end
+		end
+		local mine = localPlayer:GetAttribute("BotDifficultyVote")
+		local current = MatchState:GetAttribute("BotDifficulty")
+		local pending = MatchState:GetAttribute("BotDifficultyNext")
+		for name, b in buttons do
+			local count = counts[name] or 0
+			b.Text = if count > 0 then `{string.upper(name)}  {count}` else string.upper(name)
+			b.BackgroundColor3 = if mine == name then ACCENT else Color3.fromRGB(24, 28, 40)
+			b.TextColor3 = if mine == name or current == name then WHITE else MUTED
+		end
+		local text = `Bots are on {tostring(current or "-")}.`
+		if type(pending) == "string" and pending ~= "" then
+			text ..= `  {pending} from the next match.`
+		elseif MatchState:GetAttribute("ServerRole") == "Lobby" then
+			text = "No bots in the lobby. Your vote counts once you are in a match."
+		else
+			text ..= "  One vote each; most votes wins."
+		end
+		status.Text = text
+	end
+
+	refresh()
+	MatchState:GetAttributeChangedSignal("BotDifficulty"):Connect(refresh)
+	MatchState:GetAttributeChangedSignal("BotDifficultyNext"):Connect(refresh)
+	local function watch(player: Player)
+		player:GetAttributeChangedSignal("BotDifficultyVote"):Connect(refresh)
+		refresh()
+	end
+	for _, player in Players:GetPlayers() do
+		watch(player)
+	end
+	Players.PlayerAdded:Connect(watch)
+	Players.PlayerRemoving:Connect(function()
+		task.defer(refresh)
+	end)
+end
+
 local function build(playerGui: Instance)
 	gui = Instance.new("ScreenGui")
 	gui.Name = "SettingsMenu"
@@ -148,7 +217,7 @@ local function build(playerGui: Instance)
 	panel.Name = "Panel"
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.fromOffset(460, 70 + #ordered * 48)
+	panel.Size = UDim2.fromOffset(460, 70 + #ordered * 48 + DIFFICULTY_HEIGHT)
 	panel.BackgroundColor3 = PANEL
 	panel.BackgroundTransparency = 0.05
 	local c = Instance.new("UICorner")
@@ -210,6 +279,10 @@ local function build(playerGui: Instance)
 		rows[key].update()
 	end
 
+	if BOT_DIFFICULTY.Choice.Enabled then
+		buildDifficulty(panel, 56 + #ordered * 48)
+	end
+
 	panel.Parent = gui
 	gui.Parent = playerGui
 	UiFx.bindButtons(gui)
@@ -217,7 +290,7 @@ local function build(playerGui: Instance)
 	local camera = Workspace.CurrentCamera
 	local function rescale()
 		local viewport = camera.ViewportSize
-		baseScale = math.clamp(math.min(viewport.X / 520, viewport.Y / 400), 0.55, 1.2)
+		baseScale = math.clamp(math.min(viewport.X / 520, viewport.Y / (400 + DIFFICULTY_HEIGHT)), 0.55, 1.2)
 		scale.Scale = baseScale
 	end
 	camera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
