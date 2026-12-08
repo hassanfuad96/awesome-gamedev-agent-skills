@@ -112,6 +112,10 @@ local function onAction(kind: string, userId: number, data: any)
 		else
 			SoundController.Play("KickHard", position, 0.5 + power * 0.5)
 		end
+	elseif kind == "Dive" then
+		SoundController.Play("TackleSlide", position)
+	elseif kind == "Save" then
+		SoundController.Play(if data.parry then "KeeperParry" else "KeeperCatch", position)
 	elseif kind == "Tackle" then
 		SoundController.Play("TackleSlide", position)
 		if data.success then

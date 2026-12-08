@@ -315,6 +315,14 @@ local function onAction(kind: string, userId: number, data: any)
 				context.Camera.Shake(0.35, 0.25)
 			end
 		end
+	elseif kind == "Dive" then
+		dust(feetPosition(root), 8, 2.4)
+	elseif kind == "Save" then
+		local ballPosition = context.Ball.GetVisualBallPosition() or root.Position
+		sparks(ballPosition, WHITE, if data.parry then 22 else 10, if data.parry then 30 else 14)
+		if data.parry and player == localPlayer then
+			context.Camera.Shake(0.4, 0.25)
+		end
 	elseif kind == "Tackle" then
 		dust(feetPosition(root), 10, 2.6)
 		if data.success then

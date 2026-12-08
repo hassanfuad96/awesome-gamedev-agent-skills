@@ -163,6 +163,7 @@ local AbilityConfig = {
 			Pass = 3, -- a teammate collects your pass
 			Interception = 6, -- collect a pass or shot kicked by an opponent
 			Tackle = 5, -- clean tackle
+			Save = 8, -- goalkeeper catches or parries an opponent's shot
 			ShotOnTarget = 5, -- shot reaches the goal mouth (post, bar or net)
 			Assist = 12,
 			Goal = 20,
@@ -173,6 +174,7 @@ local AbilityConfig = {
 			Pass = 15,
 			Interception = 30,
 			Tackle = 25,
+			Save = 40,
 			ShotOnTarget = 20,
 		},
 	},

@@ -1,6 +1,7 @@
 -- Turns PC, gamepad and touch input into requests to the server.
 --
 -- PC:      hold LMB or F = charge shot, release = shoot · E = pass · R = tackle
+--          (a goalkeeper in their own box dives with R, and throws / punts from the hands)
 --          hold Left Shift = sprint · C = ball cam
 -- Gamepad: R2 shoot · X pass · B tackle · L2 sprint · Y ball cam
 -- Touch:   on-screen buttons built by HUDController (sprint is a toggle)
@@ -13,6 +14,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local BalanceConfig = require(Shared.Config.BalanceConfig)
+local GameConfig = require(Shared.Config.GameConfig)
 local BallMath = require(Shared.Util.BallMath)
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -22,6 +24,7 @@ local MatchState = ReplicatedStorage:WaitForChild("MatchState")
 
 local SHOT = BalanceConfig.Shot
 local TACKLE = BalanceConfig.Tackle
+local KEEPER = BalanceConfig.Goalkeeper
 
 local localPlayer = Players.LocalPlayer
 
@@ -39,6 +42,22 @@ local function rootPart(): BasePart?
 	local character = localPlayer.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	return root :: BasePart?
+end
+
+-- True if the local player is a goalkeeper standing in their own penalty area.
+-- Used for the dive and for HUD hints; the server makes its own check.
+function InputController.IsKeeperInOwnBox(): boolean
+	local root = rootPart()
+	local team = localPlayer.Team
+	if not root or not team or localPlayer:GetAttribute("Goalkeeper") ~= true then
+		return false
+	end
+	for _, info in GameConfig.Teams do
+		if info.Name == team.Name then
+			return BallMath.insidePenaltyArea(root.Position, info.Side, GameConfig.Pitch)
+		end
+	end
+	return false
 end
 
 -- Client-side estimate for the HUD only; the server measures the real charge.
@@ -108,9 +127,21 @@ local function tackle()
 	if now < tackleReadyAt or context.Ball.LocalPlayerHasBall() then
 		return
 	end
-	tackleReadyAt = now + TACKLE.CooldownSeconds
 	local root = rootPart()
 	local phase = MatchState:GetAttribute("Phase")
+	if InputController.IsKeeperInOwnBox() then
+		-- Goalkeeper dive: towards where the ball is about to be.
+		tackleReadyAt = now + KEEPER.DiveCooldownSeconds
+		local ball = context.Ball.GetBall()
+		if root and ball and phase ~= "Countdown" then
+			local target = ball.Position + ball.AssemblyLinearVelocity * KEEPER.DiveLookAheadSeconds
+			local direction = BallMath.flatUnit(target - root.Position) or root.CFrame.LookVector
+			InputController.Burst(root, direction, KEEPER.DiveSpeed, KEEPER.DiveSeconds)
+		end
+		BallRemote:FireServer("Tackle")
+		return
+	end
+	tackleReadyAt = now + TACKLE.CooldownSeconds
 	if root and phase ~= "Countdown" then
 		-- Immediate feel; the server decides if it won the ball.
 		InputController.Burst(root, root.CFrame.LookVector, TACKLE.LungeSpeed, TACKLE.LungeSeconds)

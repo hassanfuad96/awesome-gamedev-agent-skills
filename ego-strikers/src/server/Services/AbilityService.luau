@@ -241,6 +241,9 @@ local function useSlot(player: Player, slot: number, aim: Vector3?)
 	if ability.RequiresBall and services.BallService.GetCarrier() ~= player then
 		return
 	end
+	if ability.RequiresBall and services.BallService.IsHandHeld() then
+		return -- a keeper holding the ball can only throw or punt it
+	end
 	local root = services.PlayerService.GetCharacterParts(player)
 	if not root then
 		return

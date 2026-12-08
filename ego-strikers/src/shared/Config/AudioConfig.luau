@@ -26,6 +26,9 @@ local AudioConfig = {
 		BallTouch = sound("rbxasset://sounds/collide.wav", "Sfx", 0.25, 1.9, true),
 		BallBounce = sound("rbxasset://sounds/collide.wav", "Sfx", 0.3, 1.3, true),
 
+		KeeperCatch = sound("rbxasset://sounds/collide.wav", "Sfx", 0.7, 1.1, true),
+		KeeperParry = sound("rbxasset://sounds/collide.wav", "Sfx", 0.9, 0.8, true),
+
 		-- Players
 		TackleSlide = sound("rbxasset://sounds/swordlunge.wav", "Sfx", 0.5, 0.8, true),
 		TackleHit = sound("rbxasset://sounds/collide.wav", "Sfx", 0.8, 0.7, true),

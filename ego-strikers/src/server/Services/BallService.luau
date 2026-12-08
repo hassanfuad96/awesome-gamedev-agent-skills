@@ -9,6 +9,15 @@
 -- Clients only send intent (an action and an aim direction); the server decides the result.
 -- Ability shots (Power Shot, Curve Shot) come in through KickFromCarrier from AbilityService.
 --
+-- Goalkeepers (the player in the "Goalkeeper" formation slot), inside their own penalty area:
+--   * catch the ball with their hands, with a longer and higher reach; very fast shots are
+--     parried away instead of held
+--   * dive with the tackle button for extra reach
+--   * cannot be tackled while holding the ball, but must release it within HoldSeconds
+--   * pass = throw, shoot = punt
+--   * may not handle a pass from a teammate (back-pass rule)
+-- The ball's "HandHeld" attribute tells clients when it is in a keeper's hands.
+--
 -- EGO events detected here: completed pass, interception, beating a defender while
 -- dribbling, shot on target and clean tackle (see AbilityConfig.Ego).
 
@@ -27,6 +36,7 @@ local BALL = BalanceConfig.Ball
 local SHOT = BalanceConfig.Shot
 local PASS = BalanceConfig.Pass
 local TACKLE = BalanceConfig.Tackle
+local KEEPER = BalanceConfig.Goalkeeper
 local PITCH = GameConfig.Pitch
 local RADIUS = BALL.Diameter / 2
 local TOUCH_HISTORY_SIZE = 8
@@ -48,6 +58,11 @@ local kickImmunityUntil: { [Player]: number } = {}
 local noPickupUntil: { [Player]: number } = {}
 local chargeStartedAt: { [Player]: number } = {}
 local tackleReadyAt: { [Player]: number } = {}
+
+-- Goalkeeper state.
+local handHeld = false -- the carrier is a keeper holding the ball in their hands
+local handHeldSince = 0
+local diveUntil: { [Player]: number } = {}
 
 -- The most recent kick, for pass / interception / shot-on-target credit.
 type KickRecord = { player: Player, teamName: string?, kind: string, time: number, onTargetAwarded: boolean }
@@ -91,6 +106,7 @@ local function createBall(): Part
 	part.CanTouch = false -- goals and pickups use server checks, not .Touched
 	part:SetAttribute("CarrierUserId", 0)
 	part:SetAttribute("ShotStyle", "")
+	part:SetAttribute("HandHeld", false)
 
 	local attachment = Instance.new("Attachment")
 	attachment.Name = "HoldAttachment"
@@ -147,9 +163,27 @@ local function clampInsideArena(position: Vector3): Vector3
 	return Vector3.new(x, y, z)
 end
 
+local function setHandHeld(held: boolean)
+	if handHeld ~= held then
+		handHeld = held
+		handHeldSince = now()
+		ball:SetAttribute("HandHeld", held)
+	end
+end
+
 local function setCarrier(player: Player?)
 	carrier = player
+	setHandHeld(false)
 	ball:SetAttribute("CarrierUserId", if player then player.UserId else 0)
+end
+
+-- True if this player is a goalkeeper standing in their own penalty area.
+local function isKeeperInOwnBox(player: Player, root: BasePart): boolean
+	if not services.MatchService.IsGoalkeeper(player) then
+		return false
+	end
+	local side = services.MatchService.GetTeamSide(player)
+	return side ~= nil and BallMath.insidePenaltyArea(root.Position, side, PITCH)
 end
 
 local function creditPossessionChange(player: Player)
@@ -272,6 +306,13 @@ local function onShoot(player: Player, aim: Vector3)
 	local roll = rng:NextNumber(-1, 1) * spreadMultiplier
 	local velocity = BallMath.shotVelocity(aimFlat, aim.Y, charge, roll, SHOT)
 	velocity = Vector3.new(velocity.X * speedMultiplier, velocity.Y, velocity.Z * speedMultiplier)
+	if handHeld then
+		-- From the hands a shot is a punt: longer and much higher. It counts as a pass.
+		local m = KEEPER.PuntSpeedMultiplier
+		velocity = Vector3.new(velocity.X * m, velocity.Y + KEEPER.PuntLoft, velocity.Z * m)
+		kick(player, root, humanoid, velocity, "Pass", nil)
+		return
+	end
 	kick(player, root, humanoid, velocity, "Shot", if speedMultiplier > 1 then "Predator" else nil)
 end
 
@@ -297,6 +338,16 @@ local function onPass(player: Player, aim: Vector3)
 		tuning = boosted
 		lead = vision.lead
 	end
+	if handHeld then
+		-- From the hands a pass is a throw: faster, further and over heads.
+		local throw = table.clone(tuning)
+		throw.MinSpeed *= KEEPER.ThrowSpeedMultiplier
+		throw.MaxSpeed *= KEEPER.ThrowSpeedMultiplier
+		throw.NoTargetSpeed *= KEEPER.ThrowSpeedMultiplier
+		throw.MaxRange *= KEEPER.ThrowRangeMultiplier
+		throw.Loft = KEEPER.ThrowLoft
+		tuning = throw
+	end
 	local target = BallMath.choosePassTarget(ball.Position, aimFlat, teammatesOf(player), tuning)
 	local velocity
 	if target then
@@ -314,14 +365,26 @@ local function onTackle(player: Player)
 	if t < (tackleReadyAt[player] or 0) then
 		return
 	end
-	local rangeMultiplier, cooldownOverride = services.AbilityService.GetTackleModifiers(player)
-	tackleReadyAt[player] = t + (cooldownOverride or TACKLE.CooldownSeconds)
-	if not live or not playEnabled or services.MatchService.IsMovementFrozen() then
+	local root = services.PlayerService.GetCharacterParts(player)
+	if not root then
+		return
+	end
+	local canAct = live and playEnabled and not services.MatchService.IsMovementFrozen()
+
+	-- A keeper in their own box dives instead of tackling.
+	if carrier ~= player and isKeeperInOwnBox(player, root) then
+		tackleReadyAt[player] = t + KEEPER.DiveCooldownSeconds
+		if canAct then
+			diveUntil[player] = t + KEEPER.DiveWindowSeconds
+			services.MovementGuardService.GrantBurst(player, KEEPER.DiveSpeed * KEEPER.DiveSeconds)
+			BallRemote:FireAllClients("Action", "Dive", player.UserId, {})
+		end
 		return
 	end
 
-	local root = services.PlayerService.GetCharacterParts(player)
-	if not root then
+	local rangeMultiplier, cooldownOverride = services.AbilityService.GetTackleModifiers(player)
+	tackleReadyAt[player] = t + (cooldownOverride or TACKLE.CooldownSeconds)
+	if not canAct then
 		return
 	end
 	-- The client lunges on its own; allow that distance in the movement check.
@@ -331,7 +394,8 @@ local function onTackle(player: Player)
 	local success = false
 	local wrongFootSeconds = nil
 	local tackledUserId = nil
-	if victim and victim ~= player and player.Team ~= nil and victim.Team ~= player.Team then
+	-- A keeper holding the ball in their hands cannot be tackled.
+	if victim and victim ~= player and player.Team ~= nil and victim.Team ~= player.Team and not handHeld then
 		local victimRoot = services.PlayerService.GetCharacterParts(victim)
 		if victimRoot then
 			local offset = BallMath.flat(victimRoot.Position - root.Position)
@@ -397,6 +461,25 @@ local function updateHeld()
 		release()
 		return
 	end
+	if handHeld then
+		if not isKeeperInOwnBox(player, root) then
+			setHandHeld(false) -- carried out of the box: it goes to their feet
+		elseif now() - handHeldSince >= KEEPER.HoldSeconds then
+			-- Six-second rule: the ball is dropped in front of the keeper.
+			local forward = BallMath.flatUnit(root.CFrame.LookVector) or Vector3.zAxis
+			noPickupUntil[player] = now() + KEEPER.DropNoPickupSeconds
+			release()
+			ball.AssemblyLinearVelocity = forward * 14
+			recordTouch(player)
+			BallRemote:FireAllClients("Action", "HoldExpired", player.UserId, {})
+			return
+		end
+	end
+	if handHeld then
+		align.Position = BallMath.handHoldPoint(root.CFrame, root.Size, humanoid.HipHeight, KEEPER)
+		ball.AssemblyAngularVelocity = Vector3.zero
+		return -- no dribble credit with the ball in your hands
+	end
 	local target = BallMath.dribblePoint(
 		root.CFrame,
 		root.Size,
@@ -448,8 +531,13 @@ local function tryPickup()
 	local speed = ball.AssemblyLinearVelocity.Magnitude
 	local radius = if speed > BALL.FastBallSpeed then BALL.FastBallPickupRadius else BALL.PickupRadius
 
+	-- The latest kick, if it was an opponent's shot or a teammate's pass (keeper rules).
+	local kickRecord = lastKick
+	local recentKick = kickRecord ~= nil and t - kickRecord.time <= PASS_CREDIT_SECONDS
+
 	local best: Player? = nil
-	local bestDistance = radius
+	local bestScore = 1 -- distance as a share of that player's reach; under 1 is in reach
+	local bestUsesHands = false
 	for _, player in Players:GetPlayers() do
 		if not player.Team then
 			continue -- spectators never touch the ball
@@ -461,19 +549,81 @@ local function tryPickup()
 		if not root or not humanoid then
 			continue
 		end
+		-- A keeper in their own box uses their hands: more reach, and up to the bar.
+		local reach = radius
+		local maxHeight = BALL.PickupMaxHeight
+		local hands = isKeeperInOwnBox(player, root)
+		if hands and KEEPER.BackPassRule and recentKick and kickRecord then
+			local fromTeammate = kickRecord.kind == "Pass"
+				and kickRecord.player ~= player
+				and kickRecord.teamName == teamName(player)
+			if fromTeammate then
+				hands = false -- back-pass: feet only
+			end
+		end
+		if hands then
+			reach = KEEPER.CatchRadius
+			maxHeight = KEEPER.CatchMaxHeight
+			if t < (diveUntil[player] or 0) then
+				reach += KEEPER.DiveReachBonus
+			end
+		end
+
 		local feetY = BallMath.groundY(root.CFrame, root.Size, humanoid.HipHeight)
-		if ballPosition.Y - feetY > BALL.PickupMaxHeight then
+		if ballPosition.Y - feetY > maxHeight then
 			continue
 		end
 		local distance = BallMath.flat(ballPosition - root.Position).Magnitude
 			- services.AbilityService.GetPickupBonus(player)
-		if distance < bestDistance then
+		local score = distance / reach
+		if score < bestScore then
 			best = player
-			bestDistance = distance
+			bestScore = score
+			bestUsesHands = hands
 		end
 	end
-	if best then
+	if not best then
+		return
+	end
+	if not bestUsesHands then
 		gainPossession(best)
+		return
+	end
+
+	-- Goalkeeper: a save if this was an opponent's shot.
+	local keeper = best
+	local facedShot = recentKick
+		and kickRecord ~= nil
+		and kickRecord.kind == "Shot"
+		and kickRecord.teamName ~= teamName(keeper)
+	if facedShot and kickRecord then
+		if not kickRecord.onTargetAwarded and kickRecord.player.Parent ~= nil then
+			kickRecord.onTargetAwarded = true
+			services.GameEventService.Report(kickRecord.player, "ShotOnTarget")
+		end
+		services.GameEventService.Report(keeper, "Save")
+	end
+
+	if speed > KEEPER.CatchMaxSpeed then
+		-- Too hard to hold: push it away from goal and to one side.
+		local side = services.MatchService.GetTeamSide(keeper) or 1
+		local away = Vector3.new(-side, 0, 0)
+		local lateral = Vector3.new(0, 0, if rng:NextNumber() < 0.5 then -1 else 1)
+		local direction = (away + lateral * rng:NextNumber(0.4, 1)).Unit
+		ball.AssemblyLinearVelocity = direction * speed * KEEPER.ParrySpeedKeep + Vector3.new(0, KEEPER.ParryLoft, 0)
+		curve = nil
+		ball:SetAttribute("ShotStyle", "")
+		lastKick = nil
+		recordTouch(keeper)
+		kickImmunityUntil[keeper] = t + KEEPER.ParryNoCatchSeconds
+		BallRemote:FireAllClients("Action", "Save", keeper.UserId, { parry = true })
+		return
+	end
+
+	gainPossession(keeper)
+	setHandHeld(true)
+	if facedShot then
+		BallRemote:FireAllClients("Action", "Save", keeper.UserId, { parry = false })
 	end
 end
 
@@ -547,6 +697,7 @@ function BallService.Start()
 		noPickupUntil[player] = nil
 		chargeStartedAt[player] = nil
 		tackleReadyAt[player] = nil
+		diveUntil[player] = nil
 	end)
 end
 
@@ -585,6 +736,11 @@ function BallService.MarkDead()
 	release()
 end
 
+-- True while a goalkeeper is holding the ball in their hands.
+function BallService.IsHandHeld(): boolean
+	return handHeld
+end
+
 function BallService.IsLive(): boolean
 	return live
 end
@@ -600,7 +756,7 @@ end
 -- Ability kicks. opts: { kind: "Shot" | "Pass", style: string?, curve: {side, acceleration, seconds}? }
 -- Returns false if the player is not the carrier or play is not allowed.
 function BallService.KickFromCarrier(player: Player, velocity: Vector3, opts): boolean
-	if carrier ~= player or not live or not playEnabled or not BallMath.isFiniteVector(velocity) then
+	if carrier ~= player or handHeld or not live or not playEnabled or not BallMath.isFiniteVector(velocity) then
 		return false
 	end
 	local root, humanoid = services.PlayerService.GetCharacterParts(player)

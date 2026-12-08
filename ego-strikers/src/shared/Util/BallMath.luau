@@ -55,6 +55,25 @@ function BallMath.dribblePoint(
 	return Vector3.new(base.X, y, base.Z) + look * distance
 end
 
+export type HoldTuning = { HoldForward: number, HoldHeight: number }
+
+-- Where a goalkeeper holds the ball in their hands.
+function BallMath.handHoldPoint(rootCFrame: CFrame, rootSize: Vector3, hipHeight: number, tuning: HoldTuning): Vector3
+	local look = BallMath.flatUnit(rootCFrame.LookVector) or Vector3.new(0, 0, -1)
+	local base = rootCFrame.Position
+	local y = BallMath.groundY(rootCFrame, rootSize, hipHeight) + tuning.HoldHeight
+	return Vector3.new(base.X, y, base.Z) + look * tuning.HoldForward
+end
+
+export type PenaltyPitch = { Length: number, PenaltyDepth: number, PenaltyWidth: number }
+
+-- True if a position is inside the penalty area of the team defending `side` (-1 or 1),
+-- or in the goal behind it. Height is ignored.
+function BallMath.insidePenaltyArea(position: Vector3, side: number, pitch: PenaltyPitch): boolean
+	local fromGoalLine = pitch.Length / 2 - side * position.X
+	return fromGoalLine <= pitch.PenaltyDepth and math.abs(position.Z) <= pitch.PenaltyWidth / 2
+end
+
 -- Angular velocity that makes a ball look like it rolls along the floor at `velocity`.
 function BallMath.rollingAngularVelocity(velocity: Vector3, radius: number): Vector3
 	return Vector3.yAxis:Cross(BallMath.flat(velocity)) / radius

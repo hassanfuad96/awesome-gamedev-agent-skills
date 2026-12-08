@@ -83,6 +83,44 @@ local BalanceConfig = {
 		LungeSeconds = 0.16,
 	}),
 
+	-- Goalkeeper rules. The keeper is whoever holds the "Goalkeeper" formation slot. All of
+	-- this applies only inside their own penalty area; outside it they are an outfield player.
+	Goalkeeper = table.freeze({
+		-- Catching: how far the keeper reaches (flat distance) and how high (ball centre above
+		-- their feet; the bar is 9 studs up).
+		CatchRadius = 5.5,
+		CatchMaxHeight = 10,
+		-- Shots faster than this are pushed away (a parry) instead of held.
+		CatchMaxSpeed = 95,
+		ParrySpeedKeep = 0.4, -- share of the ball's speed left after a parry
+		ParryLoft = 14,
+		ParryNoCatchSeconds = 0.5, -- the keeper cannot re-catch their own parry at once
+
+		-- Dive: the tackle button, used in the box without the ball.
+		DiveSpeed = 46,
+		DiveSeconds = 0.3,
+		DiveReachBonus = 4.5, -- extra catch radius while diving
+		DiveWindowSeconds = 0.55, -- how long the extra reach lasts
+		DiveCooldownSeconds = 1.4,
+		DiveLookAheadSeconds = 0.25, -- dives towards where the ball will be
+
+		-- Ball in hands.
+		HoldSeconds = 6, -- then the ball is dropped (the real six-second rule)
+		HoldForward = 1.7, -- where the ball is held, in front of the chest
+		HoldHeight = 3.1, -- above the feet
+		DropNoPickupSeconds = 1.2, -- after a forced drop the keeper cannot pick it straight up
+
+		-- Distribution from the hands: pass = throw, shoot = punt.
+		ThrowSpeedMultiplier = 1.2,
+		ThrowRangeMultiplier = 1.6,
+		ThrowLoft = 12,
+		PuntSpeedMultiplier = 1.2,
+		PuntLoft = 26,
+
+		-- A keeper may not handle a pass kicked to them by a teammate.
+		BackPassRule = true,
+	}),
+
 	Network = table.freeze({
 		-- Token bucket per player per remote.
 		BucketCapacity = 12,

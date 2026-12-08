@@ -68,8 +68,8 @@ function ScoringService.Start() end
 
 function ScoringService.Step(_dt: number)
 	local ballService = services.BallService
-	if not ballService.IsLive() then
-		return
+	if not ballService.IsLive() or ballService.IsHandHeld() then
+		return -- a keeper standing on the line with the ball in their hands is not a goal
 	end
 
 	local position = ballService.GetBall().Position

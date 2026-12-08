@@ -100,6 +100,23 @@ return function(t)
 		t.nearVector(BallMath.curveAcceleration(Vector3.new(0, 5, 0), 1, 4), Vector3.zero)
 	end)
 
+	t.test("handHoldPoint is at chest height in front of the keeper", function()
+		local root = CFrame.new(0, 5, 0) -- looks down -Z
+		local point = BallMath.handHoldPoint(root, Vector3.new(2, 2, 1), 2, { HoldForward = 1.5, HoldHeight = 3 })
+		t.nearVector(point, Vector3.new(0, 5, -1.5)) -- ground at y = 2, plus 3
+	end)
+
+	t.test("insidePenaltyArea", function()
+		local pitch = { Length = 200, PenaltyDepth = 30, PenaltyWidth = 80 }
+		-- The side 1 goal line is at x = 100, the side -1 goal line at x = -100.
+		t.truthy(BallMath.insidePenaltyArea(Vector3.new(85, 0, 10), 1, pitch))
+		t.truthy(BallMath.insidePenaltyArea(Vector3.new(70, 0, -40), 1, pitch), "the lines count as inside")
+		t.falsy(BallMath.insidePenaltyArea(Vector3.new(69, 0, 0), 1, pitch), "too far up the pitch")
+		t.falsy(BallMath.insidePenaltyArea(Vector3.new(85, 0, 41), 1, pitch), "too wide")
+		t.falsy(BallMath.insidePenaltyArea(Vector3.new(85, 0, 0), -1, pitch), "that is the other team's box")
+		t.truthy(BallMath.insidePenaltyArea(Vector3.new(-85, 0, 0), -1, pitch))
+	end)
+
 	t.test("formationPosition mirrors the two teams", function()
 		t.nearVector(BallMath.formationPosition(-1, 14, -22, 0), Vector3.new(-14, 0, -22))
 		t.nearVector(BallMath.formationPosition(1, 14, -22, 0), Vector3.new(14, 0, 22))

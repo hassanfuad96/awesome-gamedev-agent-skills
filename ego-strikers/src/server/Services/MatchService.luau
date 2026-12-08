@@ -19,11 +19,13 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Teams = game:GetService("Teams")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared.Config.GameConfig)
+local DebugConfig = require(Shared.Config.DebugConfig)
 local BallMath = require(Shared.Util.BallMath)
 
 local MatchRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("MatchRemote")
@@ -87,6 +89,11 @@ local function countOn(teamName: string): number
 	return n
 end
 
+local function isGoalkeeperSlot(index: number): boolean
+	local slot = GameConfig.Formation[index]
+	return slot ~= nil and slot.Role == "Goalkeeper"
+end
+
 local function assignTeam(player: Player)
 	-- The matchmaker's team if there is one; otherwise the team with fewer players (ties go
 	-- to the first team).
@@ -106,11 +113,23 @@ local function assignTeam(player: Player)
 	if not chosen then
 		player.Neutral = true
 		player.Team = nil -- both teams full: spectator
+		player:SetAttribute("Goalkeeper", false)
 		return
 	end
+	-- Slots fill in formation order. In Studio the debug switch tries the keeper slot first.
+	local order = {}
 	for index = 1, GameConfig.TeamSize do
+		local isKeeperSlot = isGoalkeeperSlot(index)
+		if isKeeperSlot and RunService:IsStudio() and DebugConfig.StudioPlayAsGoalkeeper then
+			table.insert(order, 1, index)
+		else
+			table.insert(order, index)
+		end
+	end
+	for _, index in order do
 		if not slots[chosen][index] then
 			slots[chosen][index] = player
+			player:SetAttribute("Goalkeeper", isGoalkeeperSlot(index))
 			break
 		end
 	end
@@ -186,7 +205,8 @@ local function addTeamMarker(player: Player, character: Model)
 	label.TextStrokeTransparency = 0.3
 	local function refreshLabel()
 		local number = player:GetAttribute("ShirtNumber")
-		label.Text = if type(number) == "number" then `#{number} {player.DisplayName}` else player.DisplayName
+		local name = if player:GetAttribute("Goalkeeper") then `GK {player.DisplayName}` else player.DisplayName
+		label.Text = if type(number) == "number" then `#{number} {name}` else name
 	end
 	refreshLabel()
 	label.Parent = billboard
@@ -349,6 +369,18 @@ end
 
 function MatchService.IsMovementFrozen(): boolean
 	return phase == "Countdown"
+end
+
+-- True for the player in their team's goalkeeper slot.
+function MatchService.IsGoalkeeper(player: Player): boolean
+	local _, index = slotOf(player)
+	return index ~= nil and isGoalkeeperSlot(index)
+end
+
+-- Which end the player's team defends: -1 or 1, or nil for a spectator.
+function MatchService.GetTeamSide(player: Player): number?
+	local info = if player.Team then teamInfo[player.Team.Name] else nil
+	return if info then info.Side else nil
 end
 
 function MatchService.GetPhase(): string

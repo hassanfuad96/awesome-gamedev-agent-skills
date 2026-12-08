@@ -236,6 +236,9 @@ local function build()
 	marker.BorderSizePixel = 0
 	marker.ZIndex = 2
 	marker.Parent = chargeBack
+	refs.KeeperHint = label(bottom, "KeeperHint", "", UDim2.fromOffset(460, 14), UDim2.new(0.5, -230, 1, -192))
+	refs.KeeperHint.TextColor3 = COLORS.Charge
+	refs.KeeperHint.TextStrokeTransparency = 0.5
 	bottom.Parent = gui
 
 	-- Touch controls (right side; the left side is the default thumbstick)
@@ -597,6 +600,20 @@ local function update()
 
 	updateAbilities()
 
+	-- Goalkeeper hint: what the buttons do right now.
+	local keeperHint = ""
+	if localPlayer:GetAttribute("Goalkeeper") == true then
+		local hasBall = context.Ball.LocalPlayerHasBall()
+		if hasBall and context.Ball.IsHandHeld() then
+			keeperHint = "IN YOUR HANDS  ·  pass = throw  ·  shoot = punt  ·  release within 6s"
+		elseif context.Input.IsKeeperInOwnBox() and not hasBall then
+			keeperHint = "GOALKEEPER  ·  tackle button = dive  ·  you catch with your hands in the box"
+		elseif not hasBall then
+			keeperHint = "GOALKEEPER  ·  outside your box you play with your feet"
+		end
+	end
+	refs.KeeperHint.Text = keeperHint
+
 	-- Profile badge.
 	local status = localPlayer:GetAttribute("DataStatus")
 	if status == "Loading" or status == nil then
@@ -612,6 +629,9 @@ local function update()
 		touchButtons.Shoot.TextTransparency = if hasBall then 0 else 0.6
 		touchButtons.Pass.TextTransparency = if hasBall then 0 else 0.6
 		touchButtons.Tackle.TextTransparency = if hasBall then 0.6 else 0
+		touchButtons.Tackle.Text = if context.Input.IsKeeperInOwnBox() then "DIVE" else "TACKLE"
+		touchButtons.Shoot.Text = if hasBall and context.Ball.IsHandHeld() then "PUNT" else "SHOOT"
+		touchButtons.Pass.Text = if hasBall and context.Ball.IsHandHeld() then "THROW" else "PASS"
 		touchButtons.Sprint.BackgroundColor3 = if context.Input.IsSprintToggled() then COLORS.Charge else COLORS.Panel
 		touchButtons.BallCam.TextTransparency = if context.Camera.IsBallCam() then 0 else 0.4
 	end
@@ -648,8 +668,15 @@ function HUDController.Start(ctx)
 	build()
 	MatchRemote.OnClientEvent:Connect(onMatchEvent)
 	BallRemote.OnClientEvent:Connect(function(kind: string, action: any, userId: any, data: any)
-		if kind == "Action" and action == "Tackle" and type(data) == "table" and data.success then
+		if kind ~= "Action" or type(data) ~= "table" then
+			return
+		end
+		if action == "Tackle" and data.success then
 			addFeed(`{displayName(userId)} won the ball from {displayName(data.victim)}`, playerColor(userId))
+		elseif action == "Save" then
+			addFeed(`SAVE  {displayName(userId)}`, playerColor(userId))
+		elseif action == "HoldExpired" and userId == localPlayer.UserId then
+			showBanner("TOO SLOW", "A keeper may hold the ball for 6 seconds", COLORS.Overcharge, 1.6)
 		end
 	end)
 	AbilityRemote.OnClientEvent:Connect(function(kind: string, userId: any, ultimateId: any)

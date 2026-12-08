@@ -1,5 +1,6 @@
--- Action animations for every character: kick, pass, tackle slide, stumble, celebration and
--- Awakening. Each client animates all characters locally from replicated events, so nothing
+-- Action animations for every character: kick, pass, tackle slide, stumble, celebration,
+-- Awakening and the goalkeeper's dive. A keeper holding the ball keeps their arms out in
+-- front for as long as they hold it. Each client animates all characters locally from replicated events, so nothing
 -- extra is sent and nothing here affects gameplay.
 --
 -- Two ways to play an action (see AnimationConfig):
@@ -14,6 +15,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AnimationConfig = require(Shared.Config.AnimationConfig)
@@ -137,6 +139,25 @@ function poses.Awaken(t: number): Pose
 	}
 end
 
+function poses.Dive(t: number): Pose
+	local stretch = ramp(t, 0, 0.2) * (1 - ramp(t, 0.8, 1))
+	return {
+		-- Body tips over sideways and drops, both arms reach overhead.
+		Root = CFrame.new(0, -1.4 * stretch, 0) * rot(0, 0, 70 * stretch),
+		RightShoulder = rot(170 * stretch, 0, 10 * stretch),
+		LeftShoulder = rot(170 * stretch, 0, -10 * stretch),
+		Waist = rot(0, 0, 10 * stretch),
+		RightHip = rot(0, 0, 15 * stretch),
+		LeftKnee = rot(-30 * stretch, 0, 0),
+	}
+end
+
+-- Held for as long as a keeper has the ball in their hands.
+local HOLD_POSE: Pose = {
+	RightShoulder = rot(80, 0, -18),
+	LeftShoulder = rot(80, 0, 18),
+}
+
 local function motorFor(character: Model, jointName: string): Motor6D?
 	local cache = motors[character]
 	if not cache then
@@ -201,8 +222,26 @@ function AnimationController.Play(player: Player?, name: string)
 	end
 end
 
+local function holdingKeeper(): Model?
+	local ball = Workspace:FindFirstChild("Ball")
+	if not ball or ball:GetAttribute("HandHeld") ~= true then
+		return nil
+	end
+	local player = Players:GetPlayerByUserId(ball:GetAttribute("CarrierUserId") or 0)
+	return player and player.Character
+end
+
 local function step()
 	local now = os.clock()
+	local keeper = holdingKeeper()
+	if keeper and not active[keeper] then
+		for jointName, offset in HOLD_POSE do
+			local motor = motorFor(keeper, jointName)
+			if motor then
+				motor.Transform = offset
+			end
+		end
+	end
 	for character, action in active do
 		local t = (now - action.startedAt) / action.seconds
 		if t >= 1 or character.Parent == nil then
@@ -237,6 +276,8 @@ function AnimationController.Start(_ctx)
 			else
 				AnimationController.Play(player, "Kick")
 			end
+		elseif action == "Dive" then
+			AnimationController.Play(player, "Dive")
 		elseif action == "Tackle" then
 			AnimationController.Play(player, "Tackle")
 			if data.success and type(data.victim) == "number" then

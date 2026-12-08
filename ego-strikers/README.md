@@ -38,7 +38,7 @@ Rojo syncs it into Studio.
 | Shooting | Hold to charge, release to shoot. The server times the charge itself. Charging past the sweet spot (85%) adds power but also spread and height, so a full charge is not always the best shot. Looking up or down with the camera changes the height. |
 | Tackling | A lunge plus a server check of range and facing. A clean tackle knocks the ball loose towards you and slows the carrier briefly. A missed tackle slows you instead, and tackles have a cooldown. |
 | Sprint | Hold to sprint, which uses stamina. The server sets every walk speed. Dribbling and recovering from a tackle slow you down. |
-| Match | Blue and Red teams (up to 11 each) in a 4-4-2. There are no goalkeeper rules: the keeper is an outfield player who starts on the goal line. A 5-second countdown, a 5-minute clock that pauses after goals, a kickoff for the team that conceded, a results screen, then the next match. |
+| Match | Blue and Red teams (up to 11 each) in a 4-4-2. The last slot is the goalkeeper, with their own rules (see [Goalkeepers](#goalkeepers)). A 5-second countdown, a 5-minute clock that pauses after goals, a kickoff for the team that conceded, a results screen, then the next match. |
 | Goals | Checked on the server: the whole ball must cross the line between the posts and under the bar. The ball is marked dead in the same frame, so a goal can't count twice. The game credits scorer, assist and own goals. |
 | HUD | Score, timer and phase at the top. Countdown and goal banners. Stamina bar, shot-charge bar with a sweet-spot marker, and a locked EGO bar. Touch buttons that dim when an action isn't available. Key hints on PC. |
 | Camera | Over-the-shoulder follow camera (drag or right mouse to rotate, zoom 9 to 26), an optional ball cam, and a short orbit of the goal after a score. |
@@ -75,6 +75,8 @@ source, run it again and reopen the file. Rojo's live sync is better for day-to-
 | Shoot (hold to charge) | Left mouse or F | R2 | SHOOT |
 | Pass | E | X | PASS |
 | Tackle | R | B | TACKLE |
+| Goalkeeper in own box: dive | R | B | DIVE |
+| Goalkeeper holding the ball: throw / punt | E / Left mouse or F | X / R2 | THROW / PUNT |
 | Sprint | Hold Left Shift | L2 | SPRINT (toggle) |
 | Ball cam | C | Y | BALL CAM |
 | Ability slots 1-4 | Q / Z / X / V | L1 / R1 / D-pad left / D-pad right | Ability tiles |
@@ -601,6 +603,40 @@ attribute.
   Server Authority is a whole-project change, so it should be a deliberate decision, not a
   side effect of another task.
 
+## Goalkeepers
+
+Each team has one goalkeeper: the last slot of the formation, marked `GK` on the name tag.
+Everything below is decided on the server (`BallService`); numbers are in
+`BalanceConfig.Goalkeeper`.
+
+| Rule | What happens |
+|---|---|
+| Hands only in the box | Inside their own penalty area the keeper picks the ball up with their hands, with a longer reach (5.5 studs) and up to 10 studs high. Outside it they are an outfield player. |
+| Catch or parry | A ball slower than 95 studs/s is caught. A faster one is parried: it bounces away at 40% speed and nobody can catch it for half a second. Both count as a **save** if an opponent kicked it (XP, EGO, a `saves` stat, a line in the match feed). |
+| Dive | The tackle button dives towards where the ball is heading instead of tackling. For about half a second the keeper's reach is 4.5 studs longer. 1.4 s cooldown. |
+| Safe in the hands | A ball in the keeper's hands cannot be tackled and cannot score. Abilities that need the ball at your feet are blocked while holding it. |
+| Six seconds | The keeper must release within 6 seconds, or the ball is dropped at their feet and they cannot pick it up again for 1.2 s. |
+| Throw and punt | While holding: pass = a throw (faster and 1.6× the range of a pass), shoot = a punt (high and long; charge still matters). |
+| Leaving the box | Carrying the ball out of the penalty area puts it down at the keeper's feet, where it can be tackled. |
+| Back-pass | A deliberate pass from a teammate cannot be picked up with the hands; the keeper controls it with their feet. Turn off with `BackPassRule = false`. |
+
+The keeper slot is the last one to fill, so a match with fewer than 11 on a team has no
+goalkeeper. To try the rules alone in Studio, set `StudioPlayAsGoalkeeper = true` in
+`src/shared/Config/DebugConfig.luau`: the first player on each team becomes the keeper.
+
+Not included: penalties, goal kicks, corners and throw-ins (the pitch is still walled), fouls
+for handling outside the box (the keeper simply cannot use hands there), and AI keepers.
+
+### Goalkeeper test checklist
+
+- [ ] With `StudioPlayAsGoalkeeper = true`, your name tag reads `GK` and the HUD shows a goalkeeper hint.
+- [ ] In your box, walking into a loose ball lifts it to chest height; pass throws it, shoot punts it.
+- [ ] Hold it for 6 seconds: it drops and "TOO SLOW" shows.
+- [ ] Walk out of the box while holding: the ball goes to your feet.
+- [ ] Two players: a slow shot is caught, a full-charge shot is parried, and both show "SAVE" in the feed.
+- [ ] Two players: R in the box dives towards the ball; the opponent cannot tackle a held ball.
+- [ ] Two players on one team: a pass back to the keeper is taken with the feet, not the hands.
+
 ## Pitch size
 
 One line in `src/shared/Config/GameConfig.luau` sets the pitch: `local PITCH_SIZE = "Full"`.
@@ -635,6 +671,8 @@ ones to try in playtests:
 - **Phase 6 follow-ups:** tune `SecurityConfig` with real players and then enable kicking,
   bots for testing a full 11v11 alone, automated tests for the services, and analytics.
 
+- **Goalkeeper follow-ups:** AI keepers for short-handed teams, a way to choose who plays in
+  goal, penalties, goal kicks and corners.
 - **Phase 2 follow-ups:** parties, skill-based matching, region preference, a penalty for
   abandoning, and restoring the EGO meter on rejoin.
 - **Phase 3 follow-ups:** sounds, Awakening animations, 2 or 3 more abilities after the first

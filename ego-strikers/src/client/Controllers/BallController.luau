@@ -4,6 +4,8 @@
 -- their ping. While the local player is the carrier, the real ball is hidden locally and a
 -- client-only proxy is drawn at the predicted dribble point with no latency. On release the
 -- proxy blends into the real ball. Also draws a possession ring under whoever has the ball.
+-- When a goalkeeper has the ball in their hands (the ball's HandHeld attribute), the proxy is
+-- drawn at chest height instead of at the feet.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -18,6 +20,7 @@ local BallMath = require(Shared.Util.BallMath)
 local BALL = BalanceConfig.Ball
 local RADIUS = BALL.Diameter / 2
 local BLEND_SECONDS = 0.12
+local KEEPER = BalanceConfig.Goalkeeper
 
 local localPlayer = Players.LocalPlayer
 
@@ -100,6 +103,11 @@ function BallController.GetBall(): BasePart?
 	return ball
 end
 
+-- True while a goalkeeper (anyone's) is holding the ball in their hands.
+function BallController.IsHandHeld(): boolean
+	return ball ~= nil and ball:GetAttribute("HandHeld") == true
+end
+
 function BallController.LocalPlayerHasBall(): boolean
 	return carrierPlayer() == localPlayer
 end
@@ -140,10 +148,13 @@ local function onRender(dt: number)
 	if carrier == localPlayer then
 		local root, humanoid = characterParts(localPlayer)
 		if root and humanoid then
-			local target = BallMath.dribblePoint(root.CFrame, root.Size, humanoid.HipHeight, root.AssemblyLinearVelocity, RADIUS, BALL)
+			local inHands = realBall:GetAttribute("HandHeld") == true
+			local target = if inHands
+				then BallMath.handHoldPoint(root.CFrame, root.Size, humanoid.HipHeight, KEEPER)
+				else BallMath.dribblePoint(root.CFrame, root.Size, humanoid.HipHeight, root.AssemblyLinearVelocity, RADIUS, BALL)
 			local spin = proxy.CFrame.Rotation
 			local roll = BallMath.rollingAngularVelocity(root.AssemblyLinearVelocity, RADIUS) * dt
-			if roll.Magnitude > 1e-5 then
+			if not inHands and roll.Magnitude > 1e-5 then
 				spin = CFrame.fromAxisAngle(roll.Unit, roll.Magnitude) * spin
 			end
 			proxy.CFrame = CFrame.new(target) * spin

@@ -19,6 +19,7 @@ local AnimationConfig = {
 		Stumble = action(0.7),
 		Celebrate = action(2.4),
 		Awaken = action(1.1),
+		Dive = action(0.7),
 	}),
 	-- A kick with at least this power (0..1) uses PowerKick.
 	PowerKickThreshold = 0.8,
