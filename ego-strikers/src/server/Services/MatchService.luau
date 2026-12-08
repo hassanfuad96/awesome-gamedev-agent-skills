@@ -131,6 +131,7 @@ local function placeCharacter(player: Player)
 	if root then
 		character:PivotTo(slotCFrame(teamName, index))
 		;(root :: BasePart).AssemblyLinearVelocity = Vector3.zero
+		services.MovementGuardService.Reset(player) -- a server teleport is not a violation
 	end
 end
 

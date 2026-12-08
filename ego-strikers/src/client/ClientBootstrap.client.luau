@@ -15,6 +15,7 @@ local SettingsController = require(controllers.SettingsController)
 local SoundController = require(controllers.SoundController)
 local AnimationController = require(controllers.AnimationController)
 local ResultsController = require(controllers.ResultsController)
+local PerformanceController = require(controllers.PerformanceController)
 
 local context = {
 	HUD = HUDController,
@@ -29,6 +30,7 @@ local context = {
 	Sound = SoundController,
 	Animation = AnimationController,
 	Results = ResultsController,
+	Performance = PerformanceController,
 }
 
 -- Saved settings are read first, so effects and volumes start with the player's choices.
@@ -46,3 +48,4 @@ SettingsController.Start(context)
 SoundController.Start(context)
 AnimationController.Start(context)
 ResultsController.Start(context)
+PerformanceController.Start(context)

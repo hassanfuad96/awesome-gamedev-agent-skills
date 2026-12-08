@@ -252,6 +252,14 @@ local function useSlot(player: Player, slot: number, aim: Vector3?)
 	state.readyAt[slot] = t + ability.CooldownSeconds
 	publish(player, state)
 	services.ProgressionService.RecordAbilityUse(player, id)
+	if ability.Predicted then
+		-- The client moves itself for these; tell the movement guard how far is legitimate.
+		local params = ability.Params
+		local burstSpeed = params.Speed or params.SideSpeed
+		if type(burstSpeed) == "number" and type(params.Seconds) == "number" then
+			services.MovementGuardService.GrantBurst(player, burstSpeed * params.Seconds)
+		end
+	end
 	local data = handler(player, state, root, aim or root.CFrame.LookVector, ability.Params)
 	AbilityRemote:FireAllClients("Fx", id, player.UserId, data)
 end

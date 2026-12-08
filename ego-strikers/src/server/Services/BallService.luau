@@ -324,6 +324,8 @@ local function onTackle(player: Player)
 	if not root then
 		return
 	end
+	-- The client lunges on its own; allow that distance in the movement check.
+	services.MovementGuardService.GrantBurst(player, TACKLE.LungeSpeed * TACKLE.LungeSeconds)
 
 	local victim = carrier
 	local success = false

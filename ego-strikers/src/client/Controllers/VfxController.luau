@@ -15,6 +15,7 @@ local ProgressionConfig = require(Shared.Config.ProgressionConfig)
 
 local GameConfig = require(Shared.Config.GameConfig)
 local AnimationConfig = require(Shared.Config.AnimationConfig)
+local PerformanceConfig = require(Shared.Config.PerformanceConfig)
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local AbilityRemote = Remotes:WaitForChild("AbilityRemote")
@@ -161,8 +162,16 @@ local function awakeningAura(player: Player, color: Color3, diameter: number)
 	end)
 end
 
+-- Effects are reduced by the player's setting, or automatically while the frame rate is low.
 local function reduced(): boolean
-	return context.Settings.Get("reducedEffects") == true
+	return context.Settings.Get("reducedEffects") == true or context.Performance.IsLow()
+end
+
+local activeBursts = 0
+
+-- Particle bursts alive right now (shown in the stats overlay).
+function VfxController.GetActiveCount(): number
+	return activeBursts
 end
 
 type Burst = {
@@ -179,6 +188,11 @@ type Burst = {
 
 -- One-shot particle burst at a world position.
 local function burst(position: Vector3, b: Burst)
+	-- Budget: when many bursts are already alive, skip new ones instead of piling up.
+	if activeBursts >= PerformanceConfig.Client.MaxActiveBursts then
+		return
+	end
+	activeBursts += 1
 	local count = if reduced() then math.ceil(b.Count * 0.4) else b.Count
 	local attachment = Instance.new("Attachment")
 	attachment.WorldPosition = position
@@ -199,7 +213,10 @@ local function burst(position: Vector3, b: Burst)
 	emitter.Parent = attachment
 	attachment.Parent = Workspace.Terrain
 	emitter:Emit(count)
-	task.delay(b.Lifetime.Max + 0.1, attachment.Destroy, attachment)
+	task.delay(b.Lifetime.Max + 0.1, function()
+		activeBursts -= 1
+		attachment:Destroy()
+	end)
 end
 
 local function sparks(position: Vector3, color: Color3, count: number, speed: number)
@@ -348,9 +365,16 @@ local function sprintDust()
 		if reduced() then
 			return
 		end
+		local cameraPosition = Workspace.CurrentCamera.CFrame.Position
+		local maxDistance = PerformanceConfig.Client.SprintDustMaxDistance
 		for _, player in Players:GetPlayers() do
 			local root = rootOf(player)
-			if root and player:GetAttribute("Sprinting") == true and root.AssemblyLinearVelocity.Magnitude > 16 then
+			if
+				root
+				and player:GetAttribute("Sprinting") == true
+				and root.AssemblyLinearVelocity.Magnitude > 16
+				and (root.Position - cameraPosition).Magnitude <= maxDistance
+			then
 				dust(feetPosition(root), 1, 1.6)
 			end
 		end

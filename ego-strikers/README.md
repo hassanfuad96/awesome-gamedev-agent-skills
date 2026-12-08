@@ -12,6 +12,10 @@ The EGO STRIKERS prototype, built from the game design document in phases:
 - **Phase 5 ("Animations, sound, VFX and UI"):** action animations, a sound system, particle
   effects and camera shake, a match feed, a results screen and a settings menu.
   See [Phase 5](#phase-5-animations-sound-vfx-and-ui).
+- **Phase 6 ("Anti-exploit, optimization and testing"):** server movement checks, removal of
+  clients that spam invalid requests, performance monitoring and automatic effect reduction,
+  unit tests, and a testing guide. See [Phase 6](#phase-6-anti-exploit-optimization-and-testing)
+  and [TESTING.md](TESTING.md).
 
 The project is managed with [Rojo](https://rojo.space): the Luau source lives in `src/`, and
 Rojo syncs it into Studio.
@@ -69,6 +73,7 @@ Rojo syncs it into Studio.
 | Loadout menu | L | Back / Select | LOADOUT |
 | Profile, shop and rankings | P | D-pad up | PROFILE |
 | Settings | O | (none) | SETTINGS |
+| Stats overlay (FPS, ping, server step) | K | (none) | (none) |
 
 Jumping is turned off (`CharacterJumpHeight = 0`), which also hides the mobile jump button.
 Shift lock is off because Left Shift is sprint.
@@ -357,6 +362,48 @@ includes `scorerUserId`. Sound, animation and VFX controllers each listen for th
 - [ ] At full time the results screen lists both teams and does not overlap the rewards card
       on a phone-sized screen.
 
+## Phase 6: anti-exploit, optimization and testing
+
+The step-by-step checks for this phase are in [TESTING.md](TESTING.md).
+
+### Anti-exploit
+
+- **Movement guard** (`MovementGuardService`). Characters are simulated on each player's own
+  device, so a cheating client can move its character anywhere. Five times a second the
+  server compares how far each character moved with what the server's own walk speed allows,
+  plus the distance of any dash or lunge it accepted, and checks height and arena bounds. A
+  character that fails is put back at its last accepted position and the player gets a strike.
+  This closes the teleport and speed-hack gap noted under "Networking decisions".
+- **Lag tolerance.** The allowance is a budget that fills over time with a small reserve, so
+  movement arriving in clumps on a bad connection is not punished.
+- **Request abuse.** Every rejected remote request is counted. More than 300 in a minute
+  removes the player.
+- **Kicking for movement is off by default.** The thresholds in `SecurityConfig` are untuned
+  starting values; a pull-back costs an honest player little, a wrong kick costs a lot. Turn
+  on `KickEnabled` after watching real logs.
+- **Still open:** a cheater can jitter within about 5 studs, and corrections arrive up to
+  0.2 s late. Closing that needs server-simulated characters.
+
+### Optimization
+
+- Each service step is timed. The average is published as `MatchState.ServerStepMs`, steps are
+  labelled in the MicroProfiler, and the server warns (naming the slowest service) if the
+  4 ms budget is exceeded for 5 seconds.
+- Clients watch their own frame rate. Under 28 FPS for 4 seconds, effects are reduced
+  automatically until the frame rate recovers. The player's setting is not changed.
+- Particle bursts are capped at 40 alive, and sprint dust is skipped for distant players.
+- Press **K** for a stats overlay: FPS, ping, server step time, active effects and phase.
+
+### Testing
+
+- Unit tests for the pure modules (ball maths, progression, movement budget, rate limiter,
+  loadout rules) run automatically when the server starts in Studio and print a summary to
+  Output. They never run on live servers.
+- `TESTING.md` has the first-run steps, 13 exploit checks with lines to paste as the cheater,
+  performance budgets, a device table and a pre-release list.
+- The tests were written by working the expected numbers out by hand. They have not been
+  run, so a failure on first run could be a wrong test as easily as a wrong function.
+
 ## Sprint 001 test checklist
 
 Run these in Studio with **Clients and Servers** and 2 players. Watch the server's Output and
@@ -386,17 +433,23 @@ src/
 │   │   ├── BalanceConfig   speeds, stamina, ball, shot, pass, tackle, rate limits
 │   │   ├── AbilityConfig   abilities, ultimates, slots, power budget, EGO gains and caps
 │   │   ├── AudioConfig     sound ids, volumes, pitch, groups
+│   │   ├── SecurityConfig  movement-guard and request-abuse thresholds
+│   │   ├── PerformanceConfig server and client budgets, adaptive-effects thresholds
+│   │   ├── DebugConfig     development switches (run tests in Studio)
 │   │   ├── AnimationConfig action lengths and optional animation asset ids
 │   │   └── ProgressionConfig levels, rewards, unlocks, colours, data and leaderboard settings
 │   └── Util/
 │       ├── BallMath        pure maths: dribble point, shot/pass/power/curve velocity, pass target, formation
 │       ├── Loadout         pure loadout rules: slot categories, power budget, menu options
 │       ├── Progression     pure maths: levels, rating, match rewards, unlock checks
+│       ├── MovementMath    pure maths: arena bounds, movement budget
 │       └── RateLimiter     token bucket
 ├── server/                 → ServerScriptService.EgoStrikersServer
-│   ├── Bootstrap.server    loads services; one ordered Heartbeat step
+│   ├── Bootstrap.server    loads services; one ordered, timed Heartbeat step
+│   ├── Tests/              TestKit, RunTests.server and Specs/ (Studio only)
 │   └── Services/
-│       ├── AntiExploitService  rate limits, payload type checks
+│       ├── AntiExploitService  rate limits, payload type checks, removal for request abuse
+│       ├── MovementGuardService speed, teleport, height and bounds checks
 │       ├── StadiumService      builds the arena
 │       ├── PlayerService       stamina, sprint, walk speed, recovery, leaderstats
 │       ├── BallService         possession, dribble, pass, shoot, tackle, curve, EGO events
@@ -424,6 +477,7 @@ src/
         ├── SoundController   all audio, volume groups
         ├── AnimationController kick, pass, tackle, stumble, celebrate, awaken
         ├── ResultsController full-time results screen
+        ├── PerformanceController frame-rate monitor, adaptive effects, stats overlay
         └── HUDController     scoreboard, feed, banners, bars, ability tiles, touch buttons
 ```
 
@@ -454,8 +508,9 @@ attribute.
 - **Shots measure their own charge.** The client sends `ChargeStart` when you press and `Shoot`
   when you release; the server times the gap. The client never sends a power value.
 - **Tackle range checks use the characters' replicated positions.** Characters are
-  client-owned, so a cheater who teleports could still beat this. Movement-speed checks
-  (AntiExploit, Phase 6) or Roblox's Server Authority mode would close that gap.
+  client-owned, so a cheater could teleport next to the carrier. `MovementGuardService`
+  (Phase 6) now puts teleporting and speeding characters back, which leaves only small
+  jitter. Roblox's Server Authority mode would close the gap fully.
   Server Authority is a whole-project change, so it should be a deliberate decision, not a
   side effect of another task.
 
@@ -469,7 +524,10 @@ ones to try in playtests:
 - `Tackle.Range` and `FacingDot`: how forgiving tackles are. Range includes the lunge.
 - `Ball.GroundDragPerSecond`: how far passes roll.
 
-## Not built yet (next phases)
+## Not built yet
+
+- **Phase 6 follow-ups:** tune `SecurityConfig` with real players and then enable kicking,
+  bots for testing a full 5v5 alone, automated tests for the services, and analytics.
 
 - **Phase 2:** matchmaking across servers (MemoryStore + TeleportService), a `MinPlayersToStart`
   that fits the queue, rejoin handling, and a full results screen.
