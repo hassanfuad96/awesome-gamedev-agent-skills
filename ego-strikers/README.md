@@ -4,6 +4,9 @@ The EGO STRIKERS prototype, built from the game design document in phases:
 
 - **Phase 1 (Sprint 001, "Football Foundation"):** one pitch, one ball, and the core football
   actions, all decided by the server.
+- **Phase 2 ("Matchmaking and rejoin handling"):** a cross-server match queue, private match
+  servers, and rejoining a match after a disconnect.
+  See [Phase 2](#phase-2-matchmaking-and-rejoin-handling).
 - **Phase 3 ("Abilities and EGO Awakening"):** ability loadouts, six abilities, the EGO meter
   and three Awakening ultimates. See [Phase 3](#phase-3-abilities-and-ego-awakening).
 - **Phase 4 ("Progression and data saving"):** saved profiles, XP and levels, coins, ability
@@ -73,10 +76,82 @@ Rojo syncs it into Studio.
 | Loadout menu | L | Back / Select | LOADOUT |
 | Profile, shop and rankings | P | D-pad up | PROFILE |
 | Settings | O | (none) | SETTINGS |
+| Find match / cancel / rejoin (lobby servers) | M | (none) | FIND MATCH |
 | Stats overlay (FPS, ping, server step) | K | (none) | (none) |
 
 Jumping is turned off (`CharacterJumpHeight = 0`), which also hides the mobile jump button.
 Shift lock is off because Left Shift is sprint.
+
+## Phase 2: matchmaking and rejoin handling
+
+### One place, three server roles
+
+The same place file runs every kind of server. `MatchmakingService` decides the role at
+startup:
+
+| Role | When | What happens |
+|---|---|---|
+| **Lobby** | A public server | The pitch is a permanent warm-up (practice goals, no rewards). Players press FIND MATCH to queue. |
+| **Match** | A reserved server made by the matchmaker | Waits for its roster, plays one match, shows results, sends everyone back to the lobby. |
+| **Standalone** | Studio, private (VIP) servers, or `MatchmakingConfig.Enabled = false` | The original behaviour: a match starts in this server once `GameConfig.MinPlayersToStart` players are present. |
+
+**Studio is always Standalone**, because reserved servers and teleports do not work there.
+Everything in this phase can only be tested in a published place with real clients; see
+[TESTING.md](TESTING.md), section 7.
+
+### How a match is made
+
+1. A player presses FIND MATCH. Their lobby server adds them to a queue in MemoryStore, which
+   every server of the experience shares.
+2. One lobby server at a time holds a "leader" lock. Every 4 seconds it reads the queue,
+   oldest first.
+3. With 10 players queued it makes a full 5v5. If the longest-waiting player has waited 30
+   seconds, it starts with whoever is there (at least 2, even numbers only, so 1v1 up to 4v4).
+4. The leader reserves a private server, saves the roster (who, and which team) and gives each
+   player an assignment. Players are split between the teams in queue order.
+5. Each lobby server sees the assignments for its own players and teleports them.
+6. The match server starts when the whole roster has arrived, or 30 seconds after the first
+   arrival with whoever came.
+7. After the results screen everyone is teleported back to a lobby server.
+
+The numbers are in `MatchmakingConfig`. The grouping rule is `Matchmaker.pick`, a pure
+function with unit tests.
+
+### Rejoining
+
+- A player's assignment lasts for the whole match. If they disconnect and come back to any
+  lobby server, the button reads **REJOIN MATCH** and takes them back to the same server.
+- On the match server they get the same team, their goals, assists and tackles back on the
+  scoreboard, and their place in the rewards ledger (all kept by user id). So a rejoin cannot
+  be used to switch teams or to be paid twice.
+- Not restored: the EGO meter and ability cooldowns, which start again from zero.
+- A player who would rather not go back presses **ABANDON**. They can queue again, and get no
+  rewards for the match they left (rewards go to players on the pitch at full time).
+- Pressing FIND MATCH while a match is still in progress takes the player back to that match
+  instead of starting another.
+- If everyone leaves a match server, the match is abandoned and its records are cleared.
+
+### Failure handling
+
+Every MemoryStore and teleport call is wrapped in `pcall`.
+
+| Failure | Result |
+|---|---|
+| Queue cannot be reached | "Matchmaking is unavailable right now" and the player stays in the lobby |
+| Lobby server crashes | Its players' queue entries expire after 45 seconds |
+| Leader server crashes | Its lock expires after 15 seconds and another lobby server takes over |
+| Teleport fails | The button changes to REJOIN MATCH so the player can try again |
+| Match server cannot read its roster | Teams are balanced on arrival and the match starts after the arrival timeout |
+| Someone not on the roster reaches a match server | They are sent back to the lobby |
+| Waiting 10 minutes without a match | Removed from the queue with a message |
+
+### Before you publish
+
+- Set the place's **maximum players to 10** (Game Settings → Places → Configure). The lobby
+  pitch has 10 slots; anyone beyond that would be a spectator with no team.
+- Teleports within one experience need no extra permission.
+- Not built: parties (queue with friends), skill-based matching, region preference, and a
+  penalty for abandoning. Teams are simply alternated in queue order.
 
 ## Phase 3: abilities and EGO Awakening
 
@@ -434,6 +509,7 @@ src/
 │   │   ├── AbilityConfig   abilities, ultimates, slots, power budget, EGO gains and caps
 │   │   ├── AudioConfig     sound ids, volumes, pitch, groups
 │   │   ├── SecurityConfig  movement-guard and request-abuse thresholds
+│   │   ├── MatchmakingConfig queue rules, timings, MemoryStore names
 │   │   ├── PerformanceConfig server and client budgets, adaptive-effects thresholds
 │   │   ├── DebugConfig     development switches (run tests in Studio)
 │   │   ├── AnimationConfig action lengths and optional animation asset ids
@@ -443,6 +519,7 @@ src/
 │       ├── Loadout         pure loadout rules: slot categories, power budget, menu options
 │       ├── Progression     pure maths: levels, rating, match rewards, unlock checks
 │       ├── MovementMath    pure maths: arena bounds, movement budget
+│       ├── Matchmaker      pure rules: who is grouped into a match, team split
 │       └── RateLimiter     token bucket
 ├── server/                 → ServerScriptService.EgoStrikersServer
 │   ├── Bootstrap.server    loads services; one ordered, timed Heartbeat step
@@ -450,6 +527,7 @@ src/
 │   └── Services/
 │       ├── AntiExploitService  rate limits, payload type checks, removal for request abuse
 │       ├── MovementGuardService speed, teleport, height and bounds checks
+│       ├── MatchmakingService  server role, cross-server queue, rosters, rejoin, return to lobby
 │       ├── StadiumService      builds the arena
 │       ├── PlayerService       stamina, sprint, walk speed, recovery, leaderstats
 │       ├── BallService         possession, dribble, pass, shoot, tackle, curve, EGO events
@@ -478,6 +556,7 @@ src/
         ├── AnimationController kick, pass, tackle, stumble, celebrate, awaken
         ├── ResultsController full-time results screen
         ├── PerformanceController frame-rate monitor, adaptive effects, stats overlay
+        ├── MatchmakingController find match, searching, rejoin and abandon buttons
         └── HUDController     scoreboard, feed, banners, bars, ability tiles, touch buttons
 ```
 
@@ -492,6 +571,8 @@ Remotes (`ReplicatedStorage.Remotes`) are defined in `default.project.json`:
 | `MatchRemote` | server → one player | `"Rewards", summary` (XP, coins, rating, level-ups) |
 | `ProfileRemote` | client → server | `"UnlockAbility", id` · `"BuyColor", id` · `"SetColor", id` · `"SetNumber", n` · `"SetSetting", key, value` |
 | `ProfileRemote` | server → requester | `"Result", ok, message` |
+| `MatchmakingRemote` | client → server | `"Queue"` · `"Cancel"` · `"Rejoin"` · `"Abandon"` |
+| `MatchmakingRemote` | server → requester | `"Status", message` |
 | `AbilityRemote` | client → server | `"Use", slot: 1-4, aim: Vector3?` · `"Ultimate"` · `"Equip", slot: 1-5, id: string` (5 = ultimate) |
 | `AbilityRemote` | server → clients | `"Fx", abilityId, userId, data?` and `"Awakening", userId, ultimateId` to all · `"EquipResult", ok, reason?` to the requester |
 
@@ -529,8 +610,8 @@ ones to try in playtests:
 - **Phase 6 follow-ups:** tune `SecurityConfig` with real players and then enable kicking,
   bots for testing a full 5v5 alone, automated tests for the services, and analytics.
 
-- **Phase 2:** matchmaking across servers (MemoryStore + TeleportService), a `MinPlayersToStart`
-  that fits the queue, rejoin handling, and a full results screen.
+- **Phase 2 follow-ups:** parties, skill-based matching, region preference, a penalty for
+  abandoning, and restoring the EGO meter on rejoin.
 - **Phase 3 follow-ups:** sounds, Awakening animations, 2 or 3 more abilities after the first
   balance tests (a Defence-category ability for slot 4 first), and the remaining ultimates from
   the design doc (Emperor's Curve, Spatial Collapse).

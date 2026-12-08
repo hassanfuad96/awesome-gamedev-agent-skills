@@ -7,6 +7,14 @@
 --   GoalScored celebration; clock paused, ball dead
 --   Ended      results; then back to Waiting
 --
+-- The server's role (MatchmakingService.GetRole) changes when a match starts and what happens
+-- after it:
+--   Standalone  starts when GameConfig.MinPlayersToStart players are present; loops forever
+--   Lobby       never starts: the pitch is a permanent warm-up while players queue
+--   Match       starts when the matchmaker's roster has arrived; plays one match, then sends
+--               everyone back to the lobby. Teams come from the roster, so a player who
+--               disconnects and rejoins gets the same team and their match stats back.
+--
 -- Driven from Bootstrap's Heartbeat via Step(); no yielding loops.
 
 local Players = game:GetService("Players")
@@ -33,6 +41,10 @@ local teamObjects: { [string]: Team } = {}
 local teamInfo: { [string]: any } = {}
 -- slots[teamName][slotIndex] = Player
 local slots: { [string]: { [number]: Player } } = {}
+-- Match role: set once the single match on this server has begun.
+local matchStarted = false
+-- Leaderboard stat for each ledger event, used to restore stats on rejoin.
+local EVENT_STATS = { Goal = "Goals", Assist = "Assists", Tackle = "Tackles" }
 
 local function now(): number
 	return Workspace:GetServerTimeNow()
@@ -76,12 +88,18 @@ local function countOn(teamName: string): number
 end
 
 local function assignTeam(player: Player)
-	-- Join the team with fewer players; ties go to the first team.
-	local chosen: string? = nil
-	for _, team in GameConfig.Teams do
-		if countOn(team.Name) < GameConfig.TeamSize then
-			if not chosen or countOn(team.Name) < countOn(chosen) then
-				chosen = team.Name
+	-- The matchmaker's team if there is one; otherwise the team with fewer players (ties go
+	-- to the first team).
+	local chosen: string? = services.MatchmakingService.GetAssignedTeam(player)
+	if chosen and (not slots[chosen] or countOn(chosen) >= GameConfig.TeamSize) then
+		chosen = nil
+	end
+	if not chosen then
+		for _, team in GameConfig.Teams do
+			if countOn(team.Name) < GameConfig.TeamSize then
+				if not chosen or countOn(team.Name) < countOn(chosen) then
+					chosen = team.Name
+				end
 			end
 		end
 	end
@@ -191,8 +209,35 @@ local function onCharacterAdded(player: Player, character: Model)
 	end)
 end
 
+-- A player who rejoins mid-match gets their scoreboard numbers back from the match ledger.
+local function restoreMatchStats(player: Player)
+	local events = services.ProgressionService.GetMatchEvents(player)
+	if not events then
+		return
+	end
+	for event, statName in EVENT_STATS do
+		local count = events[event]
+		if count and count > 0 then
+			services.PlayerService.AddStat(player, statName, count)
+		end
+	end
+end
+
 local function onPlayerAdded(player: Player)
+	local matchmaking = services.MatchmakingService
+	-- On a match server, wait for the roster so the player gets the right team.
+	matchmaking.WaitForRoster()
+	if player.Parent == nil then
+		return
+	end
+	if not matchmaking.IsExpected(player) then
+		matchmaking.SendToLobby(player) -- not in this match, or the match is over
+		return
+	end
 	assignTeam(player)
+	if phase ~= "Waiting" then
+		restoreMatchStats(player)
+	end
 	player.CharacterAdded:Connect(function(character)
 		onCharacterAdded(player, character)
 	end)
@@ -217,6 +262,7 @@ local function startCountdown(seconds: number)
 end
 
 local function startNewMatch()
+	matchStarted = true
 	for name in scores do
 		scores[name] = 0
 	end
@@ -337,15 +383,33 @@ function MatchService.Step(_dt: number)
 	local t = now()
 	local players = activePlayerCount()
 
+	local role = services.MatchmakingService.GetRole()
+
 	if phase == "Waiting" then
-		if players >= GameConfig.MinPlayersToStart then
-			startNewMatch()
+		if role == "Standalone" then
+			if players >= GameConfig.MinPlayersToStart then
+				startNewMatch()
+			end
+		elseif role == "Match" and not matchStarted then
+			local present = {}
+			for _, teamSlots in slots do
+				for _, player in teamSlots do
+					table.insert(present, player.UserId)
+				end
+			end
+			if services.MatchmakingService.IsReadyToStart(present) then
+				startNewMatch()
+			end
 		end
+		-- Lobby: stay in the warm-up. Matches are played on match servers.
 	elseif players == 0 then
 		-- Everyone left mid-match: go back to waiting. Nobody is rewarded.
 		services.ProgressionService.AbandonMatch()
 		services.BallService.Reset()
 		setPhase("Waiting", 0)
+		if role == "Match" then
+			services.MatchmakingService.FinishMatch() -- nobody to rejoin for; clear the records
+		end
 	elseif phase == "Countdown" then
 		if t >= phaseEndsAt then
 			setPhase("Playing", matchRemaining)
@@ -360,8 +424,13 @@ function MatchService.Step(_dt: number)
 		end
 	elseif phase == "Ended" then
 		if t >= phaseEndsAt then
-			services.BallService.Reset()
-			setPhase("Waiting", 0)
+			if role == "Match" then
+				-- One match per match server: stay on the results and send everyone home.
+				services.MatchmakingService.FinishMatch()
+			else
+				services.BallService.Reset()
+				setPhase("Waiting", 0)
+			end
 		end
 	end
 end

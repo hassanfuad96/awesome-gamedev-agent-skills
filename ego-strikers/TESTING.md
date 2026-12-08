@@ -23,6 +23,7 @@ and never on live servers. Turn them off with `DebugConfig.RunTestsInStudio`.
 | `Progression.spec` | level curve, match rewards and caps, rating, unlock rules, profile reconcile |
 | `MovementMath.spec` | arena bounds and the movement-guard budget |
 | `RateLimiter.spec` | remote rate limiting |
+| `Matchmaker.spec` | who is grouped into a match, short-queue rules, team split |
 | `Loadout.spec` | loadout rules, and that `AbilityConfig` and `ProgressionConfig` agree with each other |
 
 A failure prints `[Tests] FAIL  <spec> > <test>: expected X, got Y`. The maths specs use their
@@ -153,11 +154,49 @@ performance or thumb reach.
 | Gamepad | Every gamepad binding in the controls table works; menus have no gamepad navigation yet |
 | Low-end Android (real device) | 30 FPS in a full match, or `(reduced)` appears and the frame rate holds |
 
-## 7. Before a public test
+## 7. Matchmaking and rejoin checks
 
-- [ ] `GameConfig.MinPlayersToStart` set for real matches (2 or more).
+These cannot be run in Studio: Studio servers are always in the Standalone role, and reserved
+servers and teleports only exist in a published experience. You need the place published and
+at least **two accounts on two devices** (or two Roblox clients). `Matchmaker.spec` covers the
+grouping rules; everything else here is manual.
+
+Set the place's maximum players to 10 first. To see server logs, open the Developer Console
+(F9, or `/console` in chat) as the experience owner and switch to **Server**.
+
+- [ ] Join normally: the scoreboard reads PRACTICE and the FIND MATCH button is shown. Scoring
+      shows "PRACTICE GOAL" and gives no rewards.
+- [ ] One player queues alone: the timer counts up and no match is made, however long they wait.
+- [ ] Cancel: the button returns to FIND MATCH.
+- [ ] Two players queue: about 30 seconds after the first one queued, both see MATCH FOUND and
+      are teleported to the same server, on opposite teams.
+- [ ] On the match server the countdown starts once both have arrived. The match plays, the
+      results and rewards show, and both are returned to a lobby server about 8 seconds later.
+- [ ] Two players queued on **different** lobby servers are still matched together. (Join
+      different servers from the experience's Servers tab.)
+- [ ] Rejoin: during a match, one player closes the game and reopens it. In the lobby the
+      button reads REJOIN MATCH. Pressing it returns them to the same match, same team, with
+      their goals still on the scoreboard and the clock still running.
+- [ ] The rejoined player is paid once at full time, not twice.
+- [ ] Abandon: leave a match, press ABANDON in the lobby, then FIND MATCH works again.
+- [ ] Both players leave a match: after it would have ended, neither is offered a rejoin.
+- [ ] With 10 accounts, or `MatchmakingConfig.FullSize` lowered to 2 for the test: a full queue
+      makes a match within one tick (about 4 seconds), not after 30.
+- [ ] Server log: no repeating `[Matchmaking]` warnings. One-off warnings mean a MemoryStore or
+      teleport call failed and was retried.
+
+If matches are never made, check in this order: the place is published and not private to
+you alone; the server log for `[Matchmaking] could not reserve a server`; and that both
+players really are in the Lobby role (the scoreboard reads PRACTICE).
+
+## 8. Before a public test
+
+- [ ] `MatchmakingConfig.Enabled` is true and `FullSize` is back to 10 if you lowered it.
+- [ ] The place's maximum players is 10.
+- [ ] `GameConfig.MinPlayersToStart` set for private servers (2 or more); it only applies to
+      Standalone servers.
 - [ ] `ProgressionConfig.Rewards.MinPlayersForRewards` is 2 or more.
-- [ ] Sections 1 to 6 pass.
+- [ ] Sections 1 to 7 pass.
 - [ ] Stand-in sounds and animations replaced, or accepted for the test (README, Phase 5).
 - [ ] A soak test: two or more real players, 30 minutes, no server errors, no `[Performance]`
       warnings, `[MovementGuard]` warnings only for the people who were cheating on purpose.

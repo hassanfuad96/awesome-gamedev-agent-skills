@@ -364,8 +364,8 @@ local function build()
 		local hint = label(
 			gui,
 			"KeyHints",
-			"Hold LMB/F shoot  ·  E pass  ·  R tackle  ·  Shift sprint  ·  Q Z X V abilities  ·  G Awaken  ·  C ball cam  ·  L loadout  ·  P profile  ·  O settings",
-			UDim2.fromOffset(940, 18),
+			"Hold LMB/F shoot  ·  E pass  ·  R tackle  ·  Shift sprint  ·  Q Z X V abilities  ·  G Awaken  ·  C ball cam  ·  L loadout  ·  P profile  ·  O settings  ·  M find match",
+			UDim2.fromOffset(1040, 18),
 			UDim2.new(0, 12, 1, -28)
 		)
 		hint.TextXAlignment = Enum.TextXAlignment.Left
@@ -557,7 +557,9 @@ local function update()
 		refs.Timer.Text = formatTime(MatchState:GetAttribute("MatchRemaining") or GameConfig.MatchSeconds)
 		refs.Timer.TextColor3 = COLORS.White
 	end
-	refs.Phase.Text = if phase == "Playing" then "" else string.upper(phase)
+	-- On a lobby server the warm-up never ends, so call it what it is.
+	local inLobby = MatchState:GetAttribute("ServerRole") == "Lobby"
+	refs.Phase.Text = if phase == "Playing" then "" elseif inLobby then "PRACTICE" else string.upper(phase)
 
 	local team = localPlayer.Team
 	refs.TeamTag.Text = if team then string.upper(team.Name) else "SPECTATOR"

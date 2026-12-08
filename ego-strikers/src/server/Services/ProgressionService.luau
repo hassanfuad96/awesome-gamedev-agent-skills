@@ -149,6 +149,14 @@ function ProgressionService.RecordEvent(player: Player, event: string)
 	end
 end
 
+-- This match's recorded events for a player ({ Goal = 2, ... }), or nil outside a match.
+-- Kept by user id, so it survives a disconnect and rejoin.
+function ProgressionService.GetMatchEvents(player: Player): { [string]: number }?
+	local match = currentMatch
+	local entry = match and match.entries[player.UserId]
+	return if entry then table.clone(entry.events) else nil
+end
+
 function ProgressionService.RecordAbilityUse(player: Player, abilityId: string)
 	if services.MatchService.GetPhase() ~= "Playing" then
 		return

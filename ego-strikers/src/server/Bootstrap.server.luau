@@ -17,6 +17,7 @@ local servicesFolder = script.Parent:WaitForChild("Services")
 local services = {
 	AntiExploitService = require(servicesFolder.AntiExploitService),
 	MovementGuardService = require(servicesFolder.MovementGuardService),
+	MatchmakingService = require(servicesFolder.MatchmakingService),
 	StadiumService = require(servicesFolder.StadiumService),
 	DataService = require(servicesFolder.DataService),
 	LeaderboardService = require(servicesFolder.LeaderboardService),
@@ -34,6 +35,8 @@ local services = {
 local START_ORDER = {
 	"AntiExploitService",
 	"MovementGuardService",
+	-- Before MatchService, which asks it for the server's role and each player's team.
+	"MatchmakingService",
 	"StadiumService",
 	"PlayerService",
 	"BallService",
