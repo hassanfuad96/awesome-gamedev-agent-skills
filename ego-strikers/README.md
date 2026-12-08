@@ -543,7 +543,7 @@ src/
 │       ├── AbilityService      loadouts, abilities, cooldowns, Awakening, ultimate modifiers
 │       ├── ScoringService      goal-line check, scorer/assist credit
 │       ├── MatchService        teams, slots, phases, timer, score, kickoffs
-│       ├── KeeperBotService    AI goalkeepers for teams with no human in goal
+│       ├── BotService          AI players (outfield and goalkeeper) for every empty slot
 │       ├── GameEventService    one entry point for gameplay events (feeds EGO and the ledger)
 │       ├── DataService         session-locked profiles, autosave, release on leave
 │       ├── ProgressionService  match ledger, rewards, unlocks, shop, cosmetics
@@ -633,8 +633,7 @@ fouls for handling outside the box (the keeper simply cannot use hands there).
 
 A team with nobody in the goalkeeper slot gets a bot, marked `GK BOT`, in a yellow-tinted
 shirt with white gloves. It leaves within half a second of a human taking the slot and
-returns if they go. With `FillEmptyTeams = true` (the default) an empty team's goal is
-guarded too, so you can practise shooting alone.
+returns if they go. The other empty slots are filled by outfield bots (see [Bots](#bots)).
 
 | Behaviour | Detail |
 |---|---|
@@ -649,7 +648,7 @@ Bots are safe in the same ways as human keepers: a ball in a bot's hands cannot 
 or scored. They earn and are credited with nothing: a bot's save shows in the feed, but
 there is no scorer or assist for anything that follows a bot's throw.
 
-`KeeperBotService` moves the bots; the decisions are pure functions in
+`BotService` moves the bots; the decisions are pure functions in
 `src/shared/Util/KeeperBrain.luau` (unit tested); `BallService` decides what a bot catches.
 Tuning is in `BalanceConfig.GoalkeeperBot`. To make bots easier to beat, raise
 `ReactionSeconds` or lower `SprintSpeed`; to turn them off, set `Enabled = false`.
@@ -658,6 +657,7 @@ The bot is a plain block figure with no animation: a dive is a burst of speed, n
 
 ### AI goalkeeper test checklist
 
+- [ ] Set `Bots.OutfieldPerTeam = 0` to test the keepers without 20 other bots in the way.
 - [ ] Play alone: a `GK BOT` stands in each goal and shifts sideways as you carry the ball across the pitch.
 - [ ] A slow shot straight at the bot is caught, held for a moment, then kicked long (or thrown to a teammate in a 2-player test).
 - [ ] A full-charge shot at the bot is parried and shows "SAVE  Red keeper" in the feed.
@@ -675,6 +675,64 @@ The bot is a plain block figure with no animation: a dive is a burst of speed, n
 - [ ] Two players: a slow shot is caught, a full-charge shot is parried, and both show "SAVE" in the feed.
 - [ ] Two players: R in the box dives towards the ball; the opponent cannot tackle a held ball.
 - [ ] Two players on one team: a pass back to the keeper is taken with the feet, not the hands.
+
+## Bots
+
+Every formation slot that no player holds is filled by a bot, so a match is always
+11 v 11: press Play alone and you get 10 bot teammates and 11 bot opponents. A bot leaves
+within half a second of a player taking its slot, and comes back if they go. There are no
+bots on the lobby server's warm-up pitch.
+
+What an outfield bot does, in order of priority:
+
+| Situation | Behaviour |
+|---|---|
+| Has the ball, in range | Shoots at a random spot in the goal from within 62 studs, unless the angle is hopeless. Charge and accuracy vary. |
+| Has the ball, pressed | Passes to the teammate with the most space (it prefers players to other bots, and forward passes). With nobody free and a tackler on top of it, it clears up the pitch. |
+| Has the ball, free | Dribbles at goal, stepping around a defender in its way. After 3.5 s it looks for a pass anyway. |
+| Nearest to a loose ball | The two closest bots on each team run to it. |
+| Opponent has the ball | The two closest bots press the carrier and tackle from 5.5 studs (60% chance each time, 1.6 s between tries). A missed tackle leaves the bot stuck for a moment, like a player. |
+| Otherwise | Holds its formation spot, which slides with the ball, steps up when its team has the ball and drops when it does not. |
+
+Bots play by the players' rules: the same pickup reach, pass and shot speeds, tackle range and
+facing check, kick immunity and stumble. You can pass to bot teammates, tackle bots and be
+tackled by them. They do not sprint (they run at 19 to 23 studs/s against a player's 18 walk
+and 26 sprint), have no abilities and no EGO.
+
+Bots earn and are credited with nothing. A bot's goal counts on the scoreboard with no
+scorer; your pass to a bot counts as a completed pass, and your tackle on a bot as a tackle.
+
+`BotService` moves the bots and decides; the maths is in `src/shared/Util/BotBrain.luau`
+and `KeeperBrain.luau` (both unit tested); `BallService` applies the rules through
+`BotKick` and `BotTackle`. Tuning is in `BalanceConfig.Bots`:
+
+- `OutfieldPerTeam` (default 10): lower it for fewer bots, or 0 for goalkeepers only.
+- `FillEmptyTeams` (default true): set false to give bots only to teams that have a player.
+- `Enabled = false` turns outfield bots off; `GoalkeeperBot.Enabled` does the same for keepers.
+- Difficulty: `TackleChance`, `ShotSpread`, `ChaseSpeed`, `DecisionDelaySeconds`.
+
+Known limits:
+
+- Bots are plain block figures with no animation.
+- A match against bots pays the normal XP and coins, and one player is enough to start a
+  match (`MinPlayersToStart = 1`). Before a public release, decide whether bot matches
+  should pay less.
+- Up to 21 bots run on the server, each with a Humanoid. Check the server step in the stats
+  overlay (K); lower `OutfieldPerTeam` if it is too high.
+- Passing range is still tuned for the small pitch (see Pitch size), so bots play short on
+  the full-size pitch.
+
+### Bot test checklist
+
+- [ ] Play alone: both teams line up with 11 (you, `BOT 2` to `BOT 10` and a `GK BOT` on yours).
+- [ ] After kickoff the nearest bots go to the ball and the rest keep their shape.
+- [ ] A bot with the ball dribbles towards the other goal, passes when you close it down, and shoots near the box.
+- [ ] Tackle a bot (R): the ball pops loose and the bot stumbles. The feed says you won the ball from a bot.
+- [ ] Carry the ball at a bot: it tackles you, and sometimes misses.
+- [ ] Pass (E) towards a bot teammate: it collects the ball; you get pass credit.
+- [ ] A bot scores: the score changes and the goal banner shows no scorer.
+- [ ] Two players: the second player takes a bot's place on the other team within a second.
+- [ ] Stats overlay (K): note the server step with 21 bots.
 
 ## Pitch size
 
@@ -708,10 +766,12 @@ ones to try in playtests:
 ## Not built yet
 
 - **Phase 6 follow-ups:** tune `SecurityConfig` with real players and then enable kicking,
-  bots for testing a full 11v11 alone, automated tests for the services, and analytics.
+  automated tests for the services, and analytics.
 
-- **Goalkeeper follow-ups:** a way to choose who plays in goal, a proper character model and
-  dive animation for the AI keeper, AI outfield players, penalties, goal kicks and corners.
+- **Goalkeeper follow-ups:** a way to choose who plays in goal, penalties, goal kicks and
+  corners.
+- **Bot follow-ups:** real character models and animations, sprinting and abilities,
+  difficulty levels, off-the-ball runs, and reduced rewards for matches against bots.
 - **Phase 2 follow-ups:** parties, skill-based matching, region preference, a penalty for
   abandoning, and restoring the EGO meter on rejoin.
 - **Phase 3 follow-ups:** sounds, Awakening animations, 2 or 3 more abilities after the first

@@ -121,6 +121,49 @@ local BalanceConfig = {
 		BackPassRule = true,
 	}),
 
+	-- Bots fill the formation slots that no player holds, so every match is a full 11 v 11.
+	-- A bot leaves as soon as a player takes its slot. Outfield bots use the same pickup,
+	-- pass, shot and tackle numbers as players; these control how they move and decide.
+	Bots = table.freeze({
+		Enabled = true,
+		FillEmptyTeams = true, -- give a team with no players a full side of bots (solo play)
+		OutfieldPerTeam = 10, -- lower this for smaller sides or a lighter server (0 = keepers only)
+		InLobby = false, -- no bots on the lobby server's warm-up pitch
+		ThinkSeconds = 0.12, -- how often an outfield bot rethinks
+
+		-- Movement (players walk at 18 and sprint at 26).
+		RunSpeed = 19,
+		ChaseSpeed = 23,
+		DribbleSpeed = 20,
+
+		-- Team shape: each bot's formation spot slides with the ball.
+		FollowX = 0.55, -- share of the ball's position along the pitch that the shape follows
+		FollowZ = 0.25, -- and across it
+		AttackPush = 0.1, -- extra push up the pitch when their team has the ball (share of length)
+		DefendDrop = 0.05, -- drop back when the other team has it
+		EdgeMargin = 5,
+
+		-- Defending.
+		Pressers = 2, -- how many bots per team go to the ball; the rest hold their shape
+		TackleDistance = 5.5, -- tries a tackle inside this (the tackle range is 7.5)
+		TackleCooldownSeconds = 1.6,
+		TackleChance = 0.6, -- chance to commit each time it is in range and ready
+
+		-- On the ball.
+		DecisionDelaySeconds = 0.45, -- after receiving, before it will pass or shoot
+		ShootRange = 62,
+		ShotChargeMin = 0.45,
+		ShotChargeMax = 0.9,
+		ShotSpread = 0.7, -- 0 = always on line, 1 = as wild as a player's worst
+		PressureRadius = 9, -- an opponent this close makes it look for a pass
+		MaxCarrySeconds = 3.5, -- then it passes if anyone is free
+		PassRange = 85,
+		PassMinSpace = 8,
+		HumanPassBonus = 12, -- prefers passing to players over other bots
+		ClearSpeed = 70, -- under pressure with nobody free
+		ClearLoft = 16,
+	}),
+
 	-- AI goalkeepers, for a team with no human in goal. They use the Goalkeeper numbers
 	-- above for reach, parrying and diving; these control how they move and decide.
 	-- To make them easier to beat: raise ReactionSeconds or lower SprintSpeed.

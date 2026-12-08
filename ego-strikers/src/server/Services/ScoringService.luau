@@ -43,6 +43,9 @@ function ScoringService.ResolveCredit(touches, scoringTeam: string, goalTime: nu
 		return nil, nil, last.player
 	end
 	local scorer = last.player
+	if not scorer then
+		return nil, nil, nil -- a bot scored: the goal counts, nobody is credited
+	end
 	local assist = nil
 	for i = #touches - 1, 1, -1 do
 		local touch = touches[i]

@@ -80,7 +80,7 @@ function KeeperBrain.shotIntercept(
 	return z, seconds
 end
 
-export type Candidate = { position: Vector3, velocity: Vector3 }
+export type Candidate = { position: Vector3, velocity: Vector3, bonus: number? }
 
 -- Who to throw to: the teammate in range with the most space, with a small preference for
 -- players further up the pitch. Returns nil if everyone is marked or out of range.
@@ -107,7 +107,7 @@ function KeeperBrain.chooseThrowTarget(
 			continue
 		end
 		local upfield = -side * (mate.position.X - origin.X)
-		local score = math.min(space, 40) + upfield * 0.3
+		local score = math.min(space, 40) + upfield * 0.3 + (mate.bonus or 0)
 		if score > bestScore then
 			best = mate
 			bestScore = score

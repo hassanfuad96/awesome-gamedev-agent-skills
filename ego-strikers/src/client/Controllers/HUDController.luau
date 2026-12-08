@@ -672,7 +672,13 @@ function HUDController.Start(ctx)
 			return
 		end
 		if action == "Tackle" and data.success then
-			addFeed(`{displayName(userId)} won the ball from {displayName(data.victim)}`, playerColor(userId))
+			-- Bot against bot is not news; show a tackle only when a player is involved.
+			if data.bot and data.victimBot then
+				return
+			end
+			local winner = if data.bot then "A bot" else displayName(userId)
+			local loser = if data.victimBot then "a bot" else displayName(data.victim)
+			addFeed(`{winner} won the ball from {loser}`, playerColor(userId))
 		elseif action == "Save" and data.bot then
 			local team = if type(data.team) == "string" then data.team else ""
 			local info = nil

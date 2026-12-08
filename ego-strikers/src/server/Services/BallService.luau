@@ -18,9 +18,11 @@
 --   * may not handle a pass from a teammate (back-pass rule)
 -- The ball's "HandHeld" attribute tells clients when it is in a keeper's hands.
 --
--- AI goalkeepers (KeeperBotService) are not players, so they are never the `carrier`.
--- When one catches the ball it becomes the `botHolder`: the ball is hand-held with
--- CarrierUserId 0, nobody can tackle it, and the bot service throws it with BotThrow.
+-- Bots (BotService) are not players, so they are never the `carrier`. A bot with the ball
+-- is the `botHolder` and CarrierUserId is 0. An outfield bot dribbles it at its feet and can
+-- be tackled; a bot goalkeeper in its box holds it in its hands. Bots act through
+-- BotKick and BotTackle, which apply the same limits as the player requests.
+-- Bots earn nothing: a bot's touch is recorded with no player, so it is never a scorer.
 --
 -- EGO events detected here: completed pass, interception, beating a defender while
 -- dribbling, shot on target and clean tackle (see AbilityConfig.Ego).
@@ -47,7 +49,7 @@ local TOUCH_HISTORY_SIZE = 8
 
 local BallService = {}
 
-export type Touch = { player: Player, teamName: string?, time: number }
+export type Touch = { player: Player?, teamName: string?, time: number }
 
 local services
 local ball: Part
@@ -68,20 +70,22 @@ local handHeld = false -- the carrier is a keeper holding the ball in their hand
 local handHeldSince = 0
 local diveUntil: { [Player]: number } = {}
 
--- An AI goalkeeper, as KeeperBotService describes it.
+-- A bot, as BotService describes it.
 export type BotKeeper = {
 	model: Model,
 	root: BasePart,
 	humanoid: Humanoid,
 	teamName: string,
 	side: number,
+	keeper: boolean, -- uses hands in its own box
 	diveUntil: number,
 	noCatchUntil: number,
+	stunnedUntil: number,
 }
 local botHolder: BotKeeper? = nil
 
 -- The most recent kick, for pass / interception / shot-on-target credit.
-type KickRecord = { player: Player, teamName: string?, kind: string, time: number, onTargetAwarded: boolean }
+type KickRecord = { player: Player?, teamName: string?, kind: string, time: number, onTargetAwarded: boolean }
 local lastKick: KickRecord? = nil
 local PASS_CREDIT_SECONDS = 4
 local SHOT_CREDIT_SECONDS = 3
@@ -104,11 +108,15 @@ local function teamName(player: Player): string?
 	return if player.Team then player.Team.Name else nil
 end
 
-local function recordTouch(player: Player)
-	table.insert(touchHistory, { player = player, teamName = teamName(player), time = now() })
+local function pushTouch(player: Player?, team: string?)
+	table.insert(touchHistory, { player = player, teamName = team, time = now() })
 	if #touchHistory > TOUCH_HISTORY_SIZE then
 		table.remove(touchHistory, 1)
 	end
+end
+
+local function recordTouch(player: Player)
+	pushTouch(player, teamName(player))
 end
 
 local function createBall(): Part
@@ -213,7 +221,7 @@ local function creditPossessionChange(player: Player)
 		return
 	end
 	if receiverTeam == record.teamName then
-		if record.kind == "Pass" and record.player.Parent ~= nil then
+		if record.kind == "Pass" and record.player and record.player.Parent ~= nil then
 			services.GameEventService.Report(record.player, "Pass")
 		end
 	else
@@ -285,6 +293,12 @@ local function teammatesOf(player: Player)
 					player = other,
 				})
 			end
+		end
+	end
+	-- Bots on the same team can receive passes too.
+	for _, bot in services.BotService.GetBots() do
+		if bot.teamName == player.Team.Name and bot.model.Parent ~= nil then
+			table.insert(candidates, { position = bot.root.Position, velocity = bot.root.AssemblyLinearVelocity })
 		end
 	end
 	return candidates
@@ -411,6 +425,28 @@ local function onTackle(player: Player)
 	local success = false
 	local wrongFootSeconds = nil
 	local tackledUserId = nil
+
+	-- An outfield bot with the ball at its feet can be tackled like a player.
+	local botVictim = botHolder
+	if botVictim and not handHeld and player.Team ~= nil and botVictim.teamName ~= player.Team.Name then
+		local offset = BallMath.flat(botVictim.root.Position - root.Position)
+		local distance = offset.Magnitude
+		local look = BallMath.flatUnit(root.CFrame.LookVector) or Vector3.zAxis
+		local facing = distance < 2 or look:Dot(offset / distance) >= TACKLE.FacingDot
+		if distance <= TACKLE.Range * rangeMultiplier and facing then
+			botVictim.noCatchUntil = t + TACKLE.VictimNoPickupSeconds
+			botVictim.stunnedUntil = t + TACKLE.VictimStumbleSeconds
+			services.PlayerService.AddStat(player, "Tackles", 1)
+			release()
+			local toward = BallMath.flatUnit(root.Position - ball.Position) or Vector3.zAxis
+			ball.AssemblyLinearVelocity = toward * TACKLE.PopSpeed + Vector3.new(0, TACKLE.PopLoft, 0)
+			recordTouch(player)
+			services.GameEventService.Report(player, "Tackle")
+			lastKick = nil
+			BallRemote:FireAllClients("Action", "Tackle", player.UserId, { success = true, victimBot = true })
+			return
+		end
+	end
 	-- A keeper holding the ball in their hands cannot be tackled.
 	if victim and victim ~= player and player.Team ~= nil and victim.Team ~= player.Team and not handHeld then
 		local victimRoot = services.PlayerService.GetCharacterParts(victim)
@@ -536,6 +572,12 @@ local function updateBotHeld()
 		release()
 		return
 	end
+	if not handHeld then
+		local velocity = bot.root.AssemblyLinearVelocity
+		align.Position = BallMath.dribblePoint(bot.root.CFrame, bot.root.Size, bot.humanoid.HipHeight, velocity, RADIUS, BALL)
+		ball.AssemblyAngularVelocity = BallMath.rollingAngularVelocity(velocity, RADIUS)
+		return
+	end
 	align.Position = BallMath.handHoldPoint(bot.root.CFrame, bot.root.Size, bot.humanoid.HipHeight, KEEPER)
 	ball.AssemblyAngularVelocity = Vector3.zero
 end
@@ -551,15 +593,39 @@ local function parryAway(side: number, speed: number)
 	lastKick = nil
 end
 
+-- An outfield bot (or a bot keeper outside its box) collects the ball at its feet.
+local function botGain(bot: BotKeeper)
+	local record = lastKick
+	lastKick = nil
+	if record and record.player and record.player.Parent ~= nil and now() - record.time <= PASS_CREDIT_SECONDS then
+		if record.kind == "Pass" and record.teamName == bot.teamName then
+			services.GameEventService.Report(record.player, "Pass") -- a player's pass to a bot counts
+		end
+	end
+	curve = nil
+	ball:SetAttribute("ShotStyle", "")
+	table.clear(challengers)
+	table.clear(beaten)
+	setCarrier(nil)
+	botHolder = bot
+	ball.CanCollide = false
+	align.Position = ball.Position
+	align.Enabled = true
+	ball.AssemblyLinearVelocity = Vector3.zero
+	pushTouch(nil, bot.teamName)
+end
+
 -- An AI goalkeeper reached the ball: parry it or hold it.
 local function botSave(bot: BotKeeper, speed: number, kickRecord: KickRecord?, recentKick: boolean)
 	local facedShot = recentKick
 		and kickRecord ~= nil
 		and kickRecord.kind == "Shot"
 		and kickRecord.teamName ~= bot.teamName
-	if facedShot and kickRecord and not kickRecord.onTargetAwarded and kickRecord.player.Parent ~= nil then
+	if facedShot and kickRecord and not kickRecord.onTargetAwarded then
 		kickRecord.onTargetAwarded = true
-		services.GameEventService.Report(kickRecord.player, "ShotOnTarget")
+		if kickRecord.player and kickRecord.player.Parent ~= nil then
+			services.GameEventService.Report(kickRecord.player, "ShotOnTarget")
+		end
 	end
 	if speed > KEEPER.CatchMaxSpeed then
 		parryAway(bot.side, speed)
@@ -572,7 +638,7 @@ local function botSave(bot: BotKeeper, speed: number, kickRecord: KickRecord?, r
 	ball:SetAttribute("ShotStyle", "")
 	table.clear(challengers)
 	table.clear(beaten)
-	table.clear(touchHistory) -- a bot cannot be credited, so nobody is for what it does next
+	pushTouch(nil, bot.teamName)
 	setCarrier(nil)
 	botHolder = bot
 	setHandHeld(true)
@@ -654,26 +720,38 @@ local function tryPickup()
 			bestUsesHands = hands
 		end
 	end
-	-- AI goalkeepers: hands only, and only in their own box. They take back-passes too,
-	-- because they cannot play with their feet.
+	-- Bots. A bot keeper in its own box uses its hands (and takes back-passes too, because
+	-- it cannot play with its feet); every other bot collects with its feet like a player.
 	local bestBot: BotKeeper? = nil
-	for _, bot in services.KeeperBotService.GetBots() do
-		if t < bot.noCatchUntil or not BallMath.insidePenaltyArea(bot.root.Position, bot.side, PITCH) then
+	local bestBotUsesHands = false
+	for _, bot in services.BotService.GetBots() do
+		if t < bot.noCatchUntil or t < bot.stunnedUntil or bot.model.Parent == nil then
 			continue
+		end
+		local hands = bot.keeper and BallMath.insidePenaltyArea(bot.root.Position, bot.side, PITCH)
+		local reach = radius
+		local maxHeight = BALL.PickupMaxHeight
+		if hands then
+			reach = KEEPER.CatchRadius + (if t < bot.diveUntil then KEEPER.DiveReachBonus else 0)
+			maxHeight = KEEPER.CatchMaxHeight
 		end
 		local feetY = BallMath.groundY(bot.root.CFrame, bot.root.Size, bot.humanoid.HipHeight)
-		if ballPosition.Y - feetY > KEEPER.CatchMaxHeight then
+		if ballPosition.Y - feetY > maxHeight then
 			continue
 		end
-		local reach = KEEPER.CatchRadius + (if t < bot.diveUntil then KEEPER.DiveReachBonus else 0)
 		local score = BallMath.flat(ballPosition - bot.root.Position).Magnitude / reach
 		if score < bestScore then
 			bestBot = bot
 			bestScore = score
+			bestBotUsesHands = hands
 		end
 	end
 	if bestBot then
-		botSave(bestBot, speed, kickRecord, recentKick)
+		if bestBotUsesHands then
+			botSave(bestBot, speed, kickRecord, recentKick)
+		else
+			botGain(bestBot)
+		end
 		return
 	end
 
@@ -692,9 +770,11 @@ local function tryPickup()
 		and kickRecord.kind == "Shot"
 		and kickRecord.teamName ~= teamName(keeper)
 	if facedShot and kickRecord then
-		if not kickRecord.onTargetAwarded and kickRecord.player.Parent ~= nil then
+		if not kickRecord.onTargetAwarded then
 			kickRecord.onTargetAwarded = true
-			services.GameEventService.Report(kickRecord.player, "ShotOnTarget")
+			if kickRecord.player and kickRecord.player.Parent ~= nil then
+				services.GameEventService.Report(kickRecord.player, "ShotOnTarget")
+			end
 		end
 		services.GameEventService.Report(keeper, "Save")
 	end
@@ -750,7 +830,7 @@ local function checkShotOnTarget()
 		and p.Y < PITCH.FloorY + PITCH.GoalHeight + margin
 	then
 		record.onTargetAwarded = true
-		if record.player.Parent ~= nil then
+		if record.player and record.player.Parent ~= nil then
 			services.GameEventService.Report(record.player, "ShotOnTarget")
 		end
 	end
@@ -830,27 +910,102 @@ function BallService.IsHandHeld(): boolean
 	return handHeld
 end
 
--- True while this AI goalkeeper is holding the ball.
+-- True while this bot has the ball (at its feet or, for a keeper, in its hands).
 function BallService.IsBotHolding(bot: BotKeeper): boolean
 	return botHolder == bot
 end
 
--- An AI goalkeeper throws or kicks the ball out of its hands. Nobody gets pass credit.
-function BallService.BotThrow(bot: BotKeeper, velocity: Vector3): boolean
+-- Which team has the ball, and where that player or bot is. nil when the ball is loose.
+function BallService.GetPossession(): (string?, BasePart?)
+	if carrier then
+		local root = services.PlayerService.GetCharacterParts(carrier)
+		return teamName(carrier), root
+	elseif botHolder then
+		return botHolder.teamName, botHolder.root
+	end
+	return nil, nil
+end
+
+-- A bot kicks or throws the ball. kind: "Pass" or "Shot". Nobody earns credit for it, but
+-- the kick is remembered so a keeper's save or an interception against it still counts.
+function BallService.BotKick(bot: BotKeeper, velocity: Vector3, kind: string): boolean
 	if botHolder ~= bot or not live or not playEnabled or not BallMath.isFiniteVector(velocity) then
 		return false
 	end
+	local fromHands = handHeld
+	local start = ball.Position
+	if not fromHands then
+		local direction = BallMath.flatUnit(velocity) or BallMath.flatUnit(bot.root.CFrame.LookVector) or Vector3.zAxis
+		local facing = CFrame.lookAt(bot.root.Position, bot.root.Position + direction)
+		start = BallMath.dribblePoint(facing, bot.root.Size, bot.humanoid.HipHeight, Vector3.zero, RADIUS, BALL)
+	end
 	release()
-	ball.CFrame = CFrame.new(clampInsideArena(ball.Position))
+	ball.CFrame = CFrame.new(clampInsideArena(start))
 	ball.AssemblyLinearVelocity = velocity
 	ball.AssemblyAngularVelocity = BallMath.rollingAngularVelocity(velocity, RADIUS)
-	bot.noCatchUntil = now() + BalanceConfig.GoalkeeperBot.NoCatchAfterReleaseSeconds
-	lastKick = nil
+	bot.noCatchUntil = now()
+		+ (if fromHands then BalanceConfig.GoalkeeperBot.NoCatchAfterReleaseSeconds else BALL.KickerImmunitySeconds)
+	curve = nil
+	ball:SetAttribute("ShotStyle", "")
+	lastKick = { player = nil, teamName = bot.teamName, kind = kind, time = now(), onTargetAwarded = false }
 	BallRemote:FireAllClients("Action", "Kick", 0, {
-		kind = "Pass",
+		kind = kind,
 		power = math.clamp(velocity.Magnitude / SHOT.MaxSpeed, 0, 1),
 	})
 	return true
+end
+
+-- A bot tries to win the ball from whoever has it at their feet. Same range and facing
+-- rules as a player's tackle. Returns true if it won the ball.
+function BallService.BotTackle(bot: BotKeeper): boolean
+	if not live or not playEnabled or handHeld or services.MatchService.IsMovementFrozen() then
+		return false
+	end
+	local t = now()
+	local victim = carrier
+	local botVictim = botHolder
+	local victimRoot: BasePart? = nil
+	if victim and teamName(victim) ~= bot.teamName then
+		victimRoot = services.PlayerService.GetCharacterParts(victim)
+	elseif botVictim and botVictim ~= bot and botVictim.teamName ~= bot.teamName then
+		victimRoot = botVictim.root
+	end
+	if not victimRoot then
+		return false
+	end
+	local offset = BallMath.flat(victimRoot.Position - bot.root.Position)
+	local distance = offset.Magnitude
+	local look = BallMath.flatUnit(bot.root.CFrame.LookVector) or Vector3.zAxis
+	local facing = distance < 2 or look:Dot(offset / distance) >= TACKLE.FacingDot
+	local success = distance <= TACKLE.Range and facing
+	if success and victim and services.AbilityService.IsTackleImmune(victim) then
+		success = false
+	end
+	local tackledUserId = nil
+	if success then
+		if victim then
+			tackledUserId = victim.UserId
+			noPickupUntil[victim] = t + TACKLE.VictimNoPickupSeconds
+			services.PlayerService.ApplyRecovery(victim, TACKLE.VictimStumbleSeconds)
+		elseif botVictim then
+			botVictim.noCatchUntil = t + TACKLE.VictimNoPickupSeconds
+			botVictim.stunnedUntil = t + TACKLE.VictimStumbleSeconds
+		end
+		release()
+		local toward = BallMath.flatUnit(bot.root.Position - ball.Position) or Vector3.zAxis
+		ball.AssemblyLinearVelocity = toward * TACKLE.PopSpeed + Vector3.new(0, TACKLE.PopLoft, 0)
+		pushTouch(nil, bot.teamName)
+		lastKick = nil
+	else
+		bot.stunnedUntil = t + TACKLE.WhiffRecoverySeconds
+	end
+	BallRemote:FireAllClients("Action", "Tackle", 0, {
+		success = success,
+		victim = tackledUserId,
+		bot = true,
+		victimBot = success and tackledUserId == nil,
+	})
+	return success
 end
 
 function BallService.IsLive(): boolean

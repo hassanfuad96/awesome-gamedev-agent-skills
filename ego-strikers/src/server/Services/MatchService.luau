@@ -178,6 +178,7 @@ local function placeEveryone()
 	for _, player in Players:GetPlayers() do
 		placeCharacter(player)
 	end
+	services.BotService.PlaceAll()
 end
 
 local function addTeamMarker(player: Player, character: Model)
@@ -381,6 +382,16 @@ end
 function MatchService.GetTeamSide(player: Player): number?
 	local info = if player.Team then teamInfo[player.Team.Name] else nil
 	return if info then info.Side else nil
+end
+
+-- Where the occupant of a formation slot lines up for the next kickoff.
+function MatchService.GetSlotCFrame(teamName: string, index: number): CFrame
+	return slotCFrame(teamName, index)
+end
+
+-- True if a player holds this formation slot.
+function MatchService.IsSlotTaken(teamName: string, index: number): boolean
+	return slots[teamName] ~= nil and slots[teamName][index] ~= nil
 end
 
 function MatchService.GetPhase(): string

@@ -29,7 +29,7 @@ local services = {
 	AbilityService = require(servicesFolder.AbilityService),
 	ScoringService = require(servicesFolder.ScoringService),
 	MatchService = require(servicesFolder.MatchService),
-	KeeperBotService = require(servicesFolder.KeeperBotService),
+	BotService = require(servicesFolder.BotService),
 }
 
 -- Init: store references only. Start: create Instances and connect events.
@@ -45,7 +45,7 @@ local START_ORDER = {
 	"AbilityService",
 	"ScoringService",
 	"MatchService",
-	"KeeperBotService",
+	"BotService",
 	"GameEventService",
 	"LeaderboardService",
 	-- After AbilityService, so a loaded profile can apply its saved loadout.
@@ -67,7 +67,7 @@ local STEP_ORDER = {
 	"PlayerService",
 	"MovementGuardService",
 	-- Before BallService, so a bot's dive counts in the same step's catch check.
-	"KeeperBotService",
+	"BotService",
 	"BallService",
 	"ScoringService",
 }
