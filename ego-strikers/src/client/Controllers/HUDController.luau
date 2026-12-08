@@ -1,13 +1,17 @@
 -- In-match HUD: score and timer (top), banners (centre), stamina / charge / EGO (bottom),
 -- touch buttons (bottom right, touch devices only) and key hints (keyboard only).
 --
--- Built from code for the prototype; move it to an authored ScreenGui in StarterGui during
--- the Phase 5 UI pass and keep the same element names so this controller still binds.
+-- Also: the match feed under the scoreboard (goals, tackles, Awakenings) and the full-screen
+-- flash used by goal and Awakening effects.
+--
+-- Built from code so the project needs no place file. To replace it with authored UI, build
+-- a ScreenGui with the same element names and point `refs` at those instances instead.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -15,7 +19,17 @@ local AbilityConfig = require(Shared.Config.AbilityConfig)
 local GameConfig = require(Shared.Config.GameConfig)
 local BalanceConfig = require(Shared.Config.BalanceConfig)
 
-local MatchRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("MatchRemote")
+local UiFx = require(script.Parent.Parent:WaitForChild("Util"):WaitForChild("UiFx"))
+
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local MatchRemote = Remotes:WaitForChild("MatchRemote")
+local BallRemote = Remotes:WaitForChild("BallRemote")
+local AbilityRemote = Remotes:WaitForChild("AbilityRemote")
+
+local FEED_LINES = 3
+local FEED_SECONDS = 5
+local LOW_TIME_SECONDS = 30
+local LOW_STAMINA_FRACTION = 0.2
 local MatchState = ReplicatedStorage:WaitForChild("MatchState")
 
 local localPlayer = Players.LocalPlayer
@@ -44,8 +58,11 @@ local abilityButtons = {
 	Ego = (nil :: any) :: TextButton,
 	Loadout = (nil :: any) :: TextButton,
 	Profile = (nil :: any) :: TextButton,
+	Settings = (nil :: any) :: TextButton,
 }
 local bannerUntil = 0
+local lastScoreText = ""
+local lastCountdown = -1
 
 -- Small builders --------------------------------------------------------------------------
 
@@ -150,11 +167,27 @@ local function build()
 	refs.RedName = label(board, "RedName", "RED", UDim2.fromOffset(80, 22), UDim2.fromOffset(230, 8), FONT)
 	refs.RedName.TextColor3 = COLORS.Red
 	refs.Score = label(board, "Score", "0 - 0", UDim2.fromOffset(120, 34), UDim2.fromOffset(100, 4), FONT)
+	refs.ScoreScale = Instance.new("UIScale")
+	refs.ScoreScale.Parent = refs.Score
 	refs.Timer = label(board, "Timer", "5:00", UDim2.fromOffset(120, 20), UDim2.fromOffset(100, 40))
 	refs.Phase = label(board, "Phase", "", UDim2.fromOffset(80, 16), UDim2.fromOffset(10, 40))
 	refs.Phase.TextColor3 = COLORS.Muted
 	refs.TeamTag = label(board, "TeamTag", "", UDim2.fromOffset(80, 16), UDim2.fromOffset(230, 40))
 	board.Parent = gui
+
+	-- Match feed: the last few events, newest at the bottom.
+	local feed = Instance.new("Frame")
+	feed.Name = "Feed"
+	feed.AnchorPoint = Vector2.new(0.5, 0)
+	feed.Position = UDim2.new(0.5, 0, 0, 80)
+	feed.Size = UDim2.fromOffset(420, FEED_LINES * 18)
+	feed.BackgroundTransparency = 1
+	local feedLayout = Instance.new("UIListLayout")
+	feedLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	feedLayout.Padding = UDim.new(0, 2)
+	feedLayout.Parent = feed
+	feed.Parent = gui
+	refs.Feed = feed
 
 	-- Centre banner
 	local banner = Instance.new("Frame")
@@ -168,6 +201,8 @@ local function build()
 	refs.BannerTitle.TextStrokeTransparency = 0.2
 	refs.BannerSub = label(banner, "Subtitle", "", UDim2.new(1, 0, 0, 30), UDim2.fromOffset(0, 90))
 	refs.BannerSub.TextStrokeTransparency = 0.4
+	refs.BannerScale = Instance.new("UIScale")
+	refs.BannerScale.Parent = banner
 	banner.Parent = gui
 	refs.Banner = banner
 
@@ -303,6 +338,18 @@ local function build()
 	profileButton.Parent = gui
 	abilityButtons.Profile = profileButton
 
+	local settingsButton = loadoutButton:Clone()
+	settingsButton.Name = "SettingsButton"
+	settingsButton.Position = loadoutButton.Position + UDim2.fromOffset(0, 80)
+	settingsButton.Text = if isTouch then "SETTINGS" else "SETTINGS (O)"
+	;(settingsButton:FindFirstChildOfClass("UIStroke") :: UIStroke).Color = COLORS.Muted
+	settingsButton.Parent = gui
+	abilityButtons.Settings = settingsButton
+	-- Press feedback and click sound for the menu buttons (not the gameplay buttons).
+	for _, menuButton in { loadoutButton, profileButton, settingsButton } do
+		UiFx.bindButton(menuButton)
+	end
+
 	-- Level and coins badge (top left).
 	refs.Badge = label(gui, "Badge", "", UDim2.fromOffset(260, 20), UDim2.fromOffset(12, 64), FONT)
 	refs.Badge.TextXAlignment = Enum.TextXAlignment.Left
@@ -317,8 +364,8 @@ local function build()
 		local hint = label(
 			gui,
 			"KeyHints",
-			"Hold LMB/F shoot  ·  E pass  ·  R tackle  ·  Shift sprint  ·  Q Z X V abilities  ·  G Awaken  ·  C ball cam  ·  L loadout  ·  P profile",
-			UDim2.fromOffset(860, 18),
+			"Hold LMB/F shoot  ·  E pass  ·  R tackle  ·  Shift sprint  ·  Q Z X V abilities  ·  G Awaken  ·  C ball cam  ·  L loadout  ·  P profile  ·  O settings",
+			UDim2.fromOffset(940, 18),
 			UDim2.new(0, 12, 1, -28)
 		)
 		hint.TextXAlignment = Enum.TextXAlignment.Left
@@ -326,6 +373,21 @@ local function build()
 	end
 
 	gui.Parent = localPlayer:WaitForChild("PlayerGui")
+
+	-- Full-screen flash. Its own ScreenGui, so the HUD's UIScale does not shrink it.
+	local flashGui = Instance.new("ScreenGui")
+	flashGui.Name = "ScreenFlash"
+	flashGui.ResetOnSpawn = false
+	flashGui.IgnoreGuiInset = true
+	flashGui.DisplayOrder = 20
+	local flash = Instance.new("Frame")
+	flash.Size = UDim2.fromScale(1, 1)
+	flash.BackgroundTransparency = 1
+	flash.BorderSizePixel = 0
+	flash.Active = false
+	flash.Parent = flashGui
+	flashGui.Parent = localPlayer:WaitForChild("PlayerGui")
+	refs.Flash = flash
 end
 
 -- Updates ---------------------------------------------------------------------------------
@@ -391,6 +453,47 @@ local function showBanner(title: string, subtitle: string, color: Color3, second
 	refs.BannerSub.Text = subtitle
 	refs.Banner.Visible = true
 	bannerUntil = os.clock() + seconds
+	UiFx.pulse(refs.BannerScale, 1.35)
+end
+
+local feedOrder = 0
+local function addFeed(text: string, color: Color3)
+	feedOrder += 1
+	local line = label(refs.Feed, "Line", text, UDim2.new(1, 0, 0, 16), UDim2.fromOffset(0, 0))
+	line.LayoutOrder = feedOrder
+	line.TextColor3 = color
+	line.TextStrokeTransparency = 0.5
+	local lines = {}
+	for _, child in refs.Feed:GetChildren() do
+		if child:IsA("TextLabel") then
+			table.insert(lines, child)
+		end
+	end
+	table.sort(lines, function(a, b)
+		return a.LayoutOrder < b.LayoutOrder
+	end)
+	for index = 1, #lines - FEED_LINES do
+		lines[index]:Destroy()
+	end
+	task.delay(FEED_SECONDS, function()
+		if line.Parent then
+			local fade = TweenService:Create(line, TweenInfo.new(0.4), { TextTransparency = 1, TextStrokeTransparency = 1 })
+			fade.Completed:Once(function()
+				line:Destroy()
+			end)
+			fade:Play()
+		end
+	end)
+end
+
+local function displayName(userId: any): string
+	local player = if type(userId) == "number" then Players:GetPlayerByUserId(userId) else nil
+	return if player then player.DisplayName else "Someone"
+end
+
+local function playerColor(userId: any): Color3
+	local player = if type(userId) == "number" then Players:GetPlayerByUserId(userId) else nil
+	return if player and player.Team then player.Team.TeamColor.Color else COLORS.White
 end
 
 local function teamColor(teamName: string): Color3
@@ -418,14 +521,13 @@ local function onMatchEvent(kind: string, data: any)
 		local title = if data.practice then "PRACTICE GOAL" else `{string.upper(data.scoringTeam)} SCORES!`
 		showBanner(title, subtitle, teamColor(data.scoringTeam), if data.practice then 1.5 else 3)
 		if not data.practice then
+			addFeed(if data.ownGoalBy then `Own goal: {data.ownGoalBy}` else `GOAL  {data.scorer or data.scoringTeam}`, teamColor(data.scoringTeam))
+		end
+		if not data.practice then
 			context.Camera.PlayGoalCinematic(data.scoringTeam)
 		end
-	elseif kind == "MatchEnded" and type(data) == "table" then
-		local blue, red = data.Blue or 0, data.Red or 0
-		local title = if blue == red then "DRAW" elseif blue > red then "BLUE WINS" else "RED WINS"
-		local color = if blue == red then COLORS.White elseif blue > red then COLORS.Blue else COLORS.Red
-		showBanner(title, `Full time  {blue} - {red}`, color, GameConfig.ResultsSeconds)
 	end
+	-- "MatchEnded" is shown by ResultsController.
 end
 
 local function update()
@@ -436,11 +538,24 @@ local function update()
 	local endsAt = MatchState:GetAttribute("PhaseEndsAt") or 0
 	local now = Workspace:GetServerTimeNow()
 
-	refs.Score.Text = `{MatchState:GetAttribute("ScoreBlue") or 0} - {MatchState:GetAttribute("ScoreRed") or 0}`
+	local scoreText = `{MatchState:GetAttribute("ScoreBlue") or 0} - {MatchState:GetAttribute("ScoreRed") or 0}`
+	if scoreText ~= lastScoreText then
+		if lastScoreText ~= "" and scoreText ~= "0 - 0" then
+			UiFx.pulse(refs.ScoreScale, 1.5, 0.5)
+		end
+		lastScoreText = scoreText
+		refs.Score.Text = scoreText
+	end
 	if phase == "Playing" then
-		refs.Timer.Text = formatTime(endsAt - now)
+		local left = endsAt - now
+		refs.Timer.Text = formatTime(left)
+		-- Last 30 seconds: the clock pulses red.
+		refs.Timer.TextColor3 = if left <= LOW_TIME_SECONDS
+			then COLORS.White:Lerp(COLORS.Red, 0.6 + 0.4 * math.sin(os.clock() * 6))
+			else COLORS.White
 	else
 		refs.Timer.Text = formatTime(MatchState:GetAttribute("MatchRemaining") or GameConfig.MatchSeconds)
+		refs.Timer.TextColor3 = COLORS.White
 	end
 	refs.Phase.Text = if phase == "Playing" then "" else string.upper(phase)
 
@@ -456,13 +571,19 @@ local function update()
 		refs.BannerSub.Text = "Kickoff"
 		refs.Banner.Visible = true
 		bannerUntil = os.clock() + 0.6
+		if left ~= lastCountdown then
+			lastCountdown = left
+			UiFx.pulse(refs.BannerScale, 1.4, 0.3)
+		end
 	elseif os.clock() > bannerUntil then
 		refs.Banner.Visible = false
 	end
 
 	-- Stamina
 	local stamina = localPlayer:GetAttribute("Stamina") or BalanceConfig.Stamina.Max
-	refs.StaminaFill.Size = UDim2.fromScale(math.clamp(stamina / BalanceConfig.Stamina.Max, 0, 1), 1)
+	local staminaFraction = math.clamp(stamina / BalanceConfig.Stamina.Max, 0, 1)
+	refs.StaminaFill.Size = UDim2.fromScale(staminaFraction, 1)
+	refs.StaminaFill.BackgroundColor3 = if staminaFraction < LOW_STAMINA_FRACTION then COLORS.Overcharge else COLORS.Blue
 
 	-- Charge
 	local charge = context.Input.GetChargeAlpha()
@@ -504,6 +625,18 @@ function HUDController.ShowBanner(title: string, subtitle: string, color: Color3
 	showBanner(title, subtitle, color, seconds)
 end
 
+-- Adds a line to the match feed under the scoreboard.
+function HUDController.AddFeed(text: string, color: Color3)
+	addFeed(text, color)
+end
+
+-- Brief full-screen colour flash (goals, Awakening).
+function HUDController.Flash(color: Color3, seconds: number)
+	refs.Flash.BackgroundColor3 = color
+	refs.Flash.BackgroundTransparency = 0.55
+	TweenService:Create(refs.Flash, TweenInfo.new(seconds), { BackgroundTransparency = 1 }):Play()
+end
+
 function HUDController.GetTouchButtons(): { [string]: TextButton }?
 	return touchButtons
 end
@@ -512,6 +645,17 @@ function HUDController.Start(ctx)
 	context = ctx
 	build()
 	MatchRemote.OnClientEvent:Connect(onMatchEvent)
+	BallRemote.OnClientEvent:Connect(function(kind: string, action: any, userId: any, data: any)
+		if kind == "Action" and action == "Tackle" and type(data) == "table" and data.success then
+			addFeed(`{displayName(userId)} won the ball from {displayName(data.victim)}`, playerColor(userId))
+		end
+	end)
+	AbilityRemote.OnClientEvent:Connect(function(kind: string, userId: any, ultimateId: any)
+		if kind == "Awakening" then
+			local ultimate = AbilityConfig.Ultimates[ultimateId]
+			addFeed(`{displayName(userId)} AWAKENED`, if ultimate then ultimate.Color else COLORS.Ego)
+		end
+	end)
 	RunService.RenderStepped:Connect(update)
 end
 

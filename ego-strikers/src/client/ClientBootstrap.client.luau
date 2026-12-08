@@ -11,6 +11,10 @@ local AbilityController = require(controllers.AbilityController)
 local VfxController = require(controllers.VfxController)
 local LoadoutController = require(controllers.LoadoutController)
 local ProfileController = require(controllers.ProfileController)
+local SettingsController = require(controllers.SettingsController)
+local SoundController = require(controllers.SoundController)
+local AnimationController = require(controllers.AnimationController)
+local ResultsController = require(controllers.ResultsController)
 
 local context = {
 	HUD = HUDController,
@@ -21,7 +25,14 @@ local context = {
 	Vfx = VfxController,
 	Loadout = LoadoutController,
 	Profile = ProfileController,
+	Settings = SettingsController,
+	Sound = SoundController,
+	Animation = AnimationController,
+	Results = ResultsController,
 }
+
+-- Saved settings are read first, so effects and volumes start with the player's choices.
+SettingsController.Init()
 
 HUDController.Start(context)
 CameraController.Start(context)
@@ -31,3 +42,7 @@ AbilityController.Start(context)
 VfxController.Start(context)
 LoadoutController.Start(context)
 ProfileController.Start(context)
+SettingsController.Start(context)
+SoundController.Start(context)
+AnimationController.Start(context)
+ResultsController.Start(context)

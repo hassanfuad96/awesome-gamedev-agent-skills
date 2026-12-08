@@ -9,6 +9,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local UiFx = require(script.Parent.Parent:WaitForChild("Util"):WaitForChild("UiFx"))
 local AbilityConfig = require(Shared.Config.AbilityConfig)
 local ProgressionConfig = require(Shared.Config.ProgressionConfig)
 local Loadout = require(Shared.Util.Loadout)
@@ -29,6 +30,8 @@ local FONT = Enum.Font.GothamBlack
 local FONT_BODY = Enum.Font.GothamBold
 
 local LoadoutController = {}
+
+local sounds: any = nil -- SoundController, set in Start
 
 local gui: ScreenGui
 local panel: Frame
@@ -288,6 +291,7 @@ local function build(parentGui: Instance)
 
 	panel.Parent = gui
 	gui.Parent = parentGui
+	UiFx.bindButtons(gui)
 
 	-- Scale with the screen like the HUD.
 	local camera = game:GetService("Workspace").CurrentCamera
@@ -300,6 +304,9 @@ local function build(parentGui: Instance)
 end
 
 function LoadoutController.SetOpen(open: boolean)
+	if sounds and open ~= gui.Enabled then
+		sounds.Play(if open then "UiOpen" else "UiClose")
+	end
 	gui.Enabled = open
 	if open then
 		refresh()
@@ -311,6 +318,7 @@ function LoadoutController.Toggle()
 end
 
 function LoadoutController.Start(ctx)
+	sounds = ctx.Sound
 	build(localPlayer:WaitForChild("PlayerGui"))
 
 	ContextActionService:BindAction("ES_Loadout", function(_name, state)

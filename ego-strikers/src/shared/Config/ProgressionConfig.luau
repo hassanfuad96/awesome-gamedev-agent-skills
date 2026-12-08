@@ -121,6 +121,15 @@ local ProgressionConfig = {
 		},
 	},
 
+	-- Options the player can change in the settings menu (O). "level" = whole number 0..10.
+	Settings = {
+		sfxVolume = { Type = "level", Label = "Effects volume", Order = 1 },
+		uiVolume = { Type = "level", Label = "Menu volume", Order = 2 },
+		crowdVolume = { Type = "level", Label = "Crowd volume", Order = 3 },
+		cameraShake = { Type = "toggle", Label = "Camera shake", Order = 4 },
+		reducedEffects = { Type = "toggle", Label = "Reduced effects", Order = 5 },
+	},
+
 	DefaultProfile = {
 		schema = 1,
 		totalXp = 0,
@@ -148,6 +157,14 @@ local ProgressionConfig = {
 			abilityUses = {}, -- [abilityId] = count
 		},
 		rewardedMatches = {}, -- recent match IDs, to never reward one match twice
+		-- Player options (see Settings above). Volumes are steps 0..10.
+		settings = {
+			sfxVolume = 8,
+			uiVolume = 7,
+			crowdVolume = 6,
+			cameraShake = true,
+			reducedEffects = false,
+		},
 	},
 }
 

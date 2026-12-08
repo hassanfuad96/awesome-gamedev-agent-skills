@@ -101,6 +101,40 @@ function CameraController.Punch(degrees: number, seconds: number)
 	;(punchTween :: Tween):Play()
 end
 
+-- Short positional shake (hard kicks, tackles, goals). magnitude is in studs.
+-- Off when the player turns off "Camera shake" or turns on "Reduced effects".
+local shakeMagnitude = 0
+local shakeSeconds = 0
+local shakeEndsAt = 0
+local shakeRng = Random.new()
+function CameraController.Shake(magnitude: number, seconds: number)
+	local settings = context.Settings
+	if settings.Get("cameraShake") == false or settings.Get("reducedEffects") == true then
+		return
+	end
+	-- A stronger shake already running is kept.
+	local now = os.clock()
+	if now < shakeEndsAt and shakeMagnitude * (shakeEndsAt - now) / shakeSeconds > magnitude then
+		return
+	end
+	shakeMagnitude = magnitude
+	shakeSeconds = seconds
+	shakeEndsAt = now + seconds
+end
+
+local function applyShake(camera: Camera)
+	local remaining = shakeEndsAt - os.clock()
+	if remaining <= 0 then
+		return
+	end
+	local strength = shakeMagnitude * remaining / shakeSeconds
+	camera.CFrame *= CFrame.new(
+		shakeRng:NextNumber(-strength, strength),
+		shakeRng:NextNumber(-strength, strength),
+		0
+	)
+end
+
 local function update(dt: number)
 	local camera = Workspace.CurrentCamera
 
@@ -108,6 +142,7 @@ local function update(dt: number)
 		-- Runs after the default camera module, so shift its result sideways.
 		if camera.CameraType == Enum.CameraType.Custom and rootPart() then
 			camera.CFrame = camera.CFrame * SHOULDER_OFFSET
+			applyShake(camera)
 		end
 	elseif mode == "BallCam" then
 		local root = rootPart()
@@ -122,6 +157,7 @@ local function update(dt: number)
 			local alpha = 1 - math.exp(-10 * dt)
 			ballCamCFrame = if ballCamCFrame then ballCamCFrame:Lerp(goal, alpha) else goal
 			camera.CFrame = ballCamCFrame :: CFrame
+			applyShake(camera)
 		end
 	elseif mode == "Cinematic" then
 		local remaining = cinematicEndsAt - os.clock()

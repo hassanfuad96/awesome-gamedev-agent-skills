@@ -212,6 +212,11 @@ local function kick(player: Player, root: BasePart, humanoid: Humanoid, velocity
 	curve = nil
 	ball:SetAttribute("ShotStyle", style or "")
 	lastKick = { player = player, teamName = teamName(player), kind = kind, time = now(), onTargetAwarded = false }
+	-- Presentation only (animation, sound, sparks). power is 0..1 of the hardest normal shot.
+	BallRemote:FireAllClients("Action", "Kick", player.UserId, {
+		kind = kind,
+		power = math.clamp(velocity.Magnitude / SHOT.MaxSpeed, 0, 1),
+	})
 end
 
 local function teammatesOf(player: Player)
@@ -323,6 +328,7 @@ local function onTackle(player: Player)
 	local victim = carrier
 	local success = false
 	local wrongFootSeconds = nil
+	local tackledUserId = nil
 	if victim and victim ~= player and player.Team ~= nil and victim.Team ~= player.Team then
 		local victimRoot = services.PlayerService.GetCharacterParts(victim)
 		if victimRoot then
@@ -339,6 +345,7 @@ local function onTackle(player: Player)
 	end
 
 	if success and victim then
+		tackledUserId = victim.UserId
 		noPickupUntil[victim] = t + TACKLE.VictimNoPickupSeconds
 		services.PlayerService.ApplyRecovery(victim, TACKLE.VictimStumbleSeconds)
 		services.PlayerService.AddStat(player, "Tackles", 1)
@@ -352,6 +359,7 @@ local function onTackle(player: Player)
 	else
 		services.PlayerService.ApplyRecovery(player, wrongFootSeconds or TACKLE.WhiffRecoverySeconds)
 	end
+	BallRemote:FireAllClients("Action", "Tackle", player.UserId, { success = success, victim = tackledUserId })
 end
 
 local function onRemote(player: Player, action: unknown, payload: unknown)

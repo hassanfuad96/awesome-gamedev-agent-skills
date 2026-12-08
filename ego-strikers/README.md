@@ -9,6 +9,9 @@ The EGO STRIKERS prototype, built from the game design document in phases:
 - **Phase 4 ("Progression and data saving"):** saved profiles, XP and levels, coins, ability
   unlocks, a shirt number and signature colour, career stats, match rewards and leaderboards.
   See [Phase 4](#phase-4-progression-and-data-saving).
+- **Phase 5 ("Animations, sound, VFX and UI"):** action animations, a sound system, particle
+  effects and camera shake, a match feed, a results screen and a settings menu.
+  See [Phase 5](#phase-5-animations-sound-vfx-and-ui).
 
 The project is managed with [Rojo](https://rojo.space): the Luau source lives in `src/`, and
 Rojo syncs it into Studio.
@@ -65,6 +68,7 @@ Rojo syncs it into Studio.
 | EGO Awakening | G | R3 | EGO tile |
 | Loadout menu | L | Back / Select | LOADOUT |
 | Profile, shop and rankings | P | D-pad up | PROFILE |
+| Settings | O | (none) | SETTINGS |
 
 Jumping is turned off (`CharacterJumpHeight = 0`), which also hides the mobile jump button.
 Shift lock is off because Left Shift is sprint.
@@ -268,6 +272,91 @@ Run in a published test place with API access on and `MinPlayersForRewards = 1` 
 - [ ] With API access turned off, the game still runs and shows "Progress is not saving".
 - [ ] The RANKINGS tab fills in within 2 minutes of a rewarded match.
 
+## Phase 5: animations, sound, VFX and UI
+
+Everything in this phase is presentation. It runs on each client from events the server
+already decided, so none of it can change a result.
+
+**No assets were uploaded for this phase.** Animations are code-driven poses, sounds are
+files that ship inside the Roblox client, and particles use Roblox's built-in textures. That
+makes the project run from a fresh clone, and every one of them is a stand-in you can swap
+for a real asset in one config line.
+
+### Animations
+
+`AnimationController` plays seven actions on every character: Kick, PowerKick (shots at 80%
+power or more), Pass, Tackle (a slide), Stumble (the tackled player), Celebrate (the scorer)
+and Awaken.
+
+- With no asset, each action is a procedural pose: joint rotations blended over the default
+  run animation by writing `Motor6D.Transform` in `RunService.Stepped`. R15 characters only;
+  R6 characters simply do not animate.
+- To use an authored animation, upload it under the experience owner's account and put its
+  id in `AnimationConfig.Actions.<Name>.AssetId`. The procedural pose is then skipped.
+- The pose angles are in `AnimationController` (`poses.Kick` and so on). They were written
+  without seeing them in Studio, so expect to adjust angles, and check the leg swings the
+  right way, in the first session.
+
+### Sound
+
+`SoundController` plays everything from `AudioConfig`: kicks (three strengths), ball touches
+and bounces, tackles, ability sounds, the EGO-full ping, Awakening, countdown ticks, kickoff,
+goal, full time, rewards and menu clicks.
+
+- **The sound ids are stand-ins** (`rbxasset://sounds/...` files such as `collide.wav` and
+  `victory.wav`, pitched to fit). I could not check from here that each file still ships with
+  the client; a missing one logs a "failed to load" warning in Output and is silent, nothing
+  else breaks. Replace them with your own uploads before release.
+- `CrowdLoop` is empty, so there is no crowd ambience until you add an asset id.
+- Sounds in the world are spatial (quieter with distance). Three SoundGroups (effects, menu,
+  crowd) follow the volume sliders in the settings menu.
+
+### VFX
+
+Added to `VfxController`: sparks off the ball on every kick (more for harder kicks), dust on
+power kicks, tackles and behind sprinting players, impact sparks on a won tackle, confetti and
+a shockwave in the goal, a screen flash on goals and your own Awakening, sparkles rising from
+an Awakened player, and camera shake on hard kicks, tackles, goals and Awakening.
+
+### UI
+
+- **Match feed** under the scoreboard: goals, won tackles and Awakenings, three lines.
+- **Results screen** at full time: winner, score, and both teams with goals, assists and
+  tackles (replaces the plain "BLUE WINS" banner). Your rewards card sits below it.
+- **Settings menu** (O or SETTINGS): effects, menu and crowd volume, camera shake, and
+  reduced effects (fewer particles, no flashes or shake). Saved in the player's profile.
+- **Feedback:** banners and the countdown pop in, the score pops on a goal, the clock pulses
+  red in the last 30 seconds, the stamina bar turns red under 20%, and menu buttons have a
+  press animation and click sound.
+
+The HUD is still built from code, not authored in Studio: an authored ScreenGui can't be
+created from a text-only repository. `HUDController` keeps every element in one `refs` table,
+so swapping in authored UI later means pointing those references at your own instances.
+
+### How it's wired
+
+The server sends two new presentation events on `BallRemote`: `"Action", "Kick", userId,
+{kind, power}` and `"Action", "Tackle", userId, {success, victim}`. The `"Goal"` event now
+includes `scorerUserId`. Sound, animation and VFX controllers each listen for these.
+
+### Phase 5 test checklist
+
+- [ ] Shooting plays a kick animation, a kick sound and sparks at the ball. A full-power shot
+      plays the bigger animation, a louder sound, dust and a small camera shake.
+- [ ] The kicking leg swings forward, not backward, and arms and torso do not twist oddly.
+- [ ] Passing plays the shorter side-foot animation and the soft kick sound.
+- [ ] A tackle shows a slide and dust on both clients. A won tackle makes the victim stumble,
+      adds sparks, and adds a feed line.
+- [ ] A goal: confetti in the goal mouth, screen flash, the scorer celebrates, the score pops.
+- [ ] Awakening: pose, sparkles for the full 8 seconds, flash and shake for the player.
+- [ ] Output shows no "failed to load sound" warnings. If it does, replace that id in
+      `AudioConfig`.
+- [ ] Sounds from the far end of the pitch are quieter than ones next to you.
+- [ ] Settings: each volume slider changes its group; camera shake off stops the shake;
+      reduced effects removes flashes. Rejoin and the settings are kept (needs saving on).
+- [ ] At full time the results screen lists both teams and does not overlap the rewards card
+      on a phone-sized screen.
+
 ## Sprint 001 test checklist
 
 Run these in Studio with **Clients and Servers** and 2 players. Watch the server's Output and
@@ -296,6 +385,8 @@ src/
 │   │   ├── GameConfig      match rules, pitch, teams, formation
 │   │   ├── BalanceConfig   speeds, stamina, ball, shot, pass, tackle, rate limits
 │   │   ├── AbilityConfig   abilities, ultimates, slots, power budget, EGO gains and caps
+│   │   ├── AudioConfig     sound ids, volumes, pitch, groups
+│   │   ├── AnimationConfig action lengths and optional animation asset ids
 │   │   └── ProgressionConfig levels, rewards, unlocks, colours, data and leaderboard settings
 │   └── Util/
 │       ├── BallMath        pure maths: dribble point, shot/pass/power/curve velocity, pass target, formation
@@ -319,15 +410,21 @@ src/
 │       └── LeaderboardService  OrderedDataStore boards
 └── client/                 → StarterPlayerScripts.EgoStrikersClient
     ├── ClientBootstrap.client
+    ├── Util/
+    │   └── UiFx              button press feedback, panel pop-in, pulses
     └── Controllers/
         ├── InputController   PC / gamepad / touch → remotes
         ├── CameraController  shoulder follow, ball cam, goal cinematic
         ├── BallController    local dribble proxy, possession ring, shot-style trail
         ├── AbilityController ability / Awakening input, readiness, movement prediction
-        ├── VfxController     ability and Awakening effects
+        ├── VfxController     ability, Awakening, kick, tackle, goal and sprint effects
         ├── LoadoutController loadout menu
         ├── ProfileController profile, shop, rankings and the rewards card
-        └── HUDController     scoreboard, banners, bars, ability tiles, touch buttons
+        ├── SettingsController settings menu and saved options
+        ├── SoundController   all audio, volume groups
+        ├── AnimationController kick, pass, tackle, stumble, celebrate, awaken
+        ├── ResultsController full-time results screen
+        └── HUDController     scoreboard, feed, banners, bars, ability tiles, touch buttons
 ```
 
 Remotes (`ReplicatedStorage.Remotes`) are defined in `default.project.json`:
@@ -335,10 +432,11 @@ Remotes (`ReplicatedStorage.Remotes`) are defined in `default.project.json`:
 | Remote | Direction | Payload |
 |---|---|---|
 | `BallRemote` | client → server | `"ChargeStart"` · `"Shoot", aim: Vector3` · `"Pass", aim: Vector3` · `"Tackle"` |
+| `BallRemote` | server → all | `"Action", "Kick", userId, {kind, power}` · `"Action", "Tackle", userId, {success, victim?}` (presentation only) |
 | `PlayerRemote` | client → server | `"Sprint", held: boolean` |
 | `MatchRemote` | server → all | `"Goal", {scoringTeam, scorer?, assist?, ownGoalBy?, practice}` · `"MatchEnded", {Blue, Red}` |
 | `MatchRemote` | server → one player | `"Rewards", summary` (XP, coins, rating, level-ups) |
-| `ProfileRemote` | client → server | `"UnlockAbility", id` · `"BuyColor", id` · `"SetColor", id` · `"SetNumber", n` |
+| `ProfileRemote` | client → server | `"UnlockAbility", id` · `"BuyColor", id` · `"SetColor", id` · `"SetNumber", n` · `"SetSetting", key, value` |
 | `ProfileRemote` | server → requester | `"Result", ok, message` |
 | `AbilityRemote` | client → server | `"Use", slot: 1-4, aim: Vector3?` · `"Ultimate"` · `"Equip", slot: 1-5, id: string` (5 = ultimate) |
 | `AbilityRemote` | server → clients | `"Fx", abilityId, userId, data?` and `"Awakening", userId, ultimateId` to all · `"EquipResult", ok, reason?` to the requester |
@@ -381,8 +479,8 @@ ones to try in playtests:
 - **Phase 4 follow-ups:** character customisation beyond number and colour (kits, hair,
   celebrations), daily and weekly missions, friend and country leaderboards, and data
   versioning or rollback tools for live operations.
-- **Phase 5:** animations (kick, tackle, celebration), sound, VFX, and authored UI that replaces
-  the code-built HUD.
+- **Phase 5 follow-ups:** real assets in place of the stand-ins (authored animations, uploaded
+  sounds, a crowd loop, music), an authored HUD, a main menu, and a goal replay.
 - **Art:** `StadiumService` skips building if `Workspace` already has a model named `Stadium`.
   A replacement arena has to keep the dimensions in `GameConfig.Pitch`, because goal
   detection and spawns read those numbers, not the parts.

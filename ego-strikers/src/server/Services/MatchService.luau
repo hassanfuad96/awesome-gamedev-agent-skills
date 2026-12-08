@@ -256,6 +256,7 @@ function MatchService.OnGoal(info)
 		MatchRemote:FireAllClients("Goal", {
 			scoringTeam = info.scoringTeam,
 			scorer = scorerName,
+			scorerUserId = if info.scorer then info.scorer.UserId else nil,
 			assist = assistName,
 			ownGoalBy = ownGoalName,
 			practice = true,
@@ -290,6 +291,7 @@ function MatchService.OnGoal(info)
 	MatchRemote:FireAllClients("Goal", {
 		scoringTeam = info.scoringTeam,
 		scorer = scorerName,
+		scorerUserId = if info.scorer then info.scorer.UserId else nil,
 		assist = assistName,
 		ownGoalBy = ownGoalName,
 		practice = false,

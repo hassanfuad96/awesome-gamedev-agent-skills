@@ -72,6 +72,7 @@ local function publish(player: Player, data)
 	player:SetAttribute("OwnedColors", HttpService:JSONEncode(data.cosmetics.ownedColors))
 	player:SetAttribute("Purchased", HttpService:JSONEncode(data.purchased))
 	player:SetAttribute("Stats", HttpService:JSONEncode(data.stats))
+	player:SetAttribute("Settings", HttpService:JSONEncode(data.settings))
 end
 
 -- Loaded data is untrusted in shape: repair anything out of range before using it.
@@ -96,6 +97,19 @@ local function sanitize(data)
 	if not table.find(owned, cosmetics.signatureColor) then
 		cosmetics.signatureColor = ProgressionConfig.DefaultProfile.cosmetics.signatureColor
 	end
+	-- Settings: keep only known keys with values of the right kind.
+	local settings = {}
+	local stored = if type(data.settings) == "table" then data.settings else {}
+	for key, spec in ProgressionConfig.Settings do
+		local value = stored[key]
+		local default = ProgressionConfig.DefaultProfile.settings[key]
+		if spec.Type == "level" then
+			settings[key] = math.clamp(math.floor(tonumber(value) or default), 0, 10)
+		else
+			settings[key] = if type(value) == "boolean" then value else default
+		end
+	end
+	data.settings = settings
 end
 
 local function onProfileLoaded(player: Player, profile)
@@ -393,7 +407,24 @@ local function setNumber(player: Player, profile, value: number)
 	reply(player, true, `Shirt number {value}.`)
 end
 
-local function onRemote(player: Player, action: unknown, value: unknown)
+-- Settings are presentation-only, so they are stored as sent once the type checks pass.
+local function setSetting(player: Player, profile, key: unknown, value: unknown)
+	local spec = if type(key) == "string" then ProgressionConfig.Settings[key] else nil
+	if not spec then
+		return services.AntiExploitService.Reject(player, "unknown setting")
+	end
+	if spec.Type == "level" then
+		if type(value) ~= "number" or value ~= value or value % 1 ~= 0 or value < 0 or value > 10 then
+			return services.AntiExploitService.Reject(player, "bad setting value")
+		end
+	elseif type(value) ~= "boolean" then
+		return services.AntiExploitService.Reject(player, "bad setting value")
+	end
+	profile.data.settings[key :: string] = value
+	publish(player, profile.data)
+end
+
+local function onRemote(player: Player, action: unknown, value: unknown, extra: unknown)
 	local anti = services.AntiExploitService
 	if not anti.Allow(player, "ProfileRemote") then
 		return
@@ -401,6 +432,9 @@ local function onRemote(player: Player, action: unknown, value: unknown)
 	local profile = services.DataService.GetProfile(player)
 	if not profile then
 		return reply(player, false, "Your profile is still loading.")
+	end
+	if action == "SetSetting" then
+		return setSetting(player, profile, value, extra)
 	end
 	if action == "SetNumber" then
 		if type(value) ~= "number" or value ~= value then

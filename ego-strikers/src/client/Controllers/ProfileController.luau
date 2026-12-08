@@ -14,6 +14,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local UiFx = require(script.Parent.Parent:WaitForChild("Util"):WaitForChild("UiFx"))
 local AbilityConfig = require(Shared.Config.AbilityConfig)
 local GameConfig = require(Shared.Config.GameConfig)
 local ProgressionConfig = require(Shared.Config.ProgressionConfig)
@@ -60,6 +61,8 @@ local EVENT_LABELS = {
 }
 
 local ProfileController = {}
+
+local sounds: any = nil -- SoundController, set in Start
 
 local gui: ScreenGui
 local rewardsGui: ScreenGui
@@ -444,6 +447,7 @@ local function buildMenu(playerGui: Instance)
 
 	panel.Parent = gui
 	gui.Parent = playerGui
+	UiFx.bindButtons(gui)
 end
 
 local function buildRewards(playerGui: Instance)
@@ -538,6 +542,9 @@ end
 -- Public ------------------------------------------------------------------------------------
 
 function ProfileController.SetOpen(open: boolean)
+	if sounds and open ~= gui.Enabled then
+		sounds.Play(if open then "UiOpen" else "UiClose")
+	end
 	gui.Enabled = open
 	if open then
 		refs.ShopMessage.Text = ""
@@ -550,6 +557,7 @@ function ProfileController.Toggle()
 end
 
 function ProfileController.Start(ctx)
+	sounds = ctx.Sound
 	local playerGui = localPlayer:WaitForChild("PlayerGui")
 	buildMenu(playerGui)
 	buildRewards(playerGui)
@@ -576,6 +584,9 @@ function ProfileController.Start(ctx)
 		if kind == "Result" then
 			refs.ShopMessage.Text = if type(message) == "string" then message else ""
 			refs.ShopMessage.TextColor3 = if ok then GOOD else ERROR
+			if not ok then
+				sounds.Play("UiError")
+			end
 			refresh()
 		end
 	end)

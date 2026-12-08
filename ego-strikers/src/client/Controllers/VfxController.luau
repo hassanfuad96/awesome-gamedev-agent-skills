@@ -1,6 +1,7 @@
--- Client-only effects for abilities and Awakening. Purely cosmetic: everything here is
--- created under the camera (never replicated) and cleans itself up.
--- Sounds: add Sound instances with your own asset IDs where the TODO(audio) notes are.
+-- Client-only effects: abilities, Awakening, kicks, tackles, goals and sprint dust. Purely
+-- cosmetic: everything here is created under the camera (never replicated) and cleans itself
+-- up. Particle textures are ones that ship with Roblox, so nothing needs uploading.
+-- The "Reduced effects" setting cuts particle counts and turns off flashes and camera shake.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,7 +13,19 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AbilityConfig = require(Shared.Config.AbilityConfig)
 local ProgressionConfig = require(Shared.Config.ProgressionConfig)
 
-local AbilityRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("AbilityRemote")
+local GameConfig = require(Shared.Config.GameConfig)
+local AnimationConfig = require(Shared.Config.AnimationConfig)
+
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local AbilityRemote = Remotes:WaitForChild("AbilityRemote")
+local BallRemote = Remotes:WaitForChild("BallRemote")
+local MatchRemote = Remotes:WaitForChild("MatchRemote")
+
+local SPARK_TEXTURE = "rbxasset://textures/particles/sparkles_main.dds"
+local SMOKE_TEXTURE = "rbxasset://textures/particles/smoke_main.dds"
+local WHITE = Color3.fromRGB(255, 255, 255)
+local DUST = Color3.fromRGB(200, 210, 190)
+local SPRINT_DUST_INTERVAL = 0.12
 
 local localPlayer = Players.LocalPlayer
 
@@ -148,6 +161,202 @@ local function awakeningAura(player: Player, color: Color3, diameter: number)
 	end)
 end
 
+local function reduced(): boolean
+	return context.Settings.Get("reducedEffects") == true
+end
+
+type Burst = {
+	Texture: string,
+	Color: Color3,
+	Count: number,
+	Speed: NumberRange,
+	Lifetime: NumberRange,
+	Size: number,
+	Spread: number, -- degrees around straight up
+	Gravity: number?, -- studs/s^2 downward
+	Emission: number?, -- LightEmission 0..1
+}
+
+-- One-shot particle burst at a world position.
+local function burst(position: Vector3, b: Burst)
+	local count = if reduced() then math.ceil(b.Count * 0.4) else b.Count
+	local attachment = Instance.new("Attachment")
+	attachment.WorldPosition = position
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Enabled = false
+	emitter.Texture = b.Texture
+	emitter.Color = ColorSequence.new(b.Color)
+	emitter.Speed = b.Speed
+	emitter.Lifetime = b.Lifetime
+	emitter.Size = NumberSequence.new(b.Size, b.Size * 0.3)
+	emitter.Transparency = NumberSequence.new(0, 1)
+	emitter.SpreadAngle = Vector2.new(b.Spread, b.Spread)
+	emitter.EmissionDirection = Enum.NormalId.Top
+	emitter.Acceleration = Vector3.new(0, -(b.Gravity or 0), 0)
+	emitter.LightEmission = b.Emission or 0
+	emitter.Rotation = NumberRange.new(0, 360)
+	emitter.RotSpeed = NumberRange.new(-180, 180)
+	emitter.Parent = attachment
+	attachment.Parent = Workspace.Terrain
+	emitter:Emit(count)
+	task.delay(b.Lifetime.Max + 0.1, attachment.Destroy, attachment)
+end
+
+local function sparks(position: Vector3, color: Color3, count: number, speed: number)
+	burst(position, {
+		Texture = SPARK_TEXTURE,
+		Color = color,
+		Count = count,
+		Speed = NumberRange.new(speed * 0.4, speed),
+		Lifetime = NumberRange.new(0.2, 0.45),
+		Size = 0.9,
+		Spread = 180,
+		Gravity = 30,
+		Emission = 1,
+	})
+end
+
+local function dust(position: Vector3, count: number, size: number)
+	burst(position, {
+		Texture = SMOKE_TEXTURE,
+		Color = DUST,
+		Count = count,
+		Speed = NumberRange.new(2, 6),
+		Lifetime = NumberRange.new(0.4, 0.8),
+		Size = size,
+		Spread = 70,
+	})
+end
+
+local function confetti(position: Vector3, color: Color3)
+	burst(position, {
+		Texture = SPARK_TEXTURE,
+		Color = color,
+		Count = 60,
+		Speed = NumberRange.new(25, 45),
+		Lifetime = NumberRange.new(1.2, 2),
+		Size = 1.3,
+		Spread = 35,
+		Gravity = 45,
+		Emission = 0.6,
+	})
+end
+
+-- Sparkles that rise from an Awakened player until the Awakening ends.
+local function awakeningSparkles(player: Player, root: BasePart, color: Color3)
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Texture = SPARK_TEXTURE
+	emitter.Color = ColorSequence.new(color)
+	emitter.Rate = if reduced() then 8 else 24
+	emitter.Speed = NumberRange.new(4, 9)
+	emitter.Lifetime = NumberRange.new(0.5, 0.9)
+	emitter.Size = NumberSequence.new(0.8, 0.1)
+	emitter.Transparency = NumberSequence.new(0, 1)
+	emitter.SpreadAngle = Vector2.new(25, 25)
+	emitter.EmissionDirection = Enum.NormalId.Top
+	emitter.LightEmission = 1
+	emitter.Parent = root
+	task.spawn(function()
+		local startedAt = os.clock()
+		task.wait(1) -- the Awakened attribute may replicate after the event
+		while
+			emitter.Parent
+			and player:GetAttribute("Awakened") == true
+			and os.clock() - startedAt < AbilityConfig.Ego.AwakeningSeconds + 0.5
+		do
+			task.wait(0.2)
+		end
+		emitter.Enabled = false
+		task.delay(1, emitter.Destroy, emitter)
+	end)
+end
+
+local function teamColor(teamName: string): Color3
+	for _, team in GameConfig.Teams do
+		if team.Name == teamName then
+			return team.Color.Color
+		end
+	end
+	return WHITE
+end
+
+-- Football events -----------------------------------------------------------------------------
+
+local function onAction(kind: string, userId: number, data: any)
+	local player = Players:GetPlayerByUserId(userId)
+	local root = rootOf(player)
+	if not root or type(data) ~= "table" then
+		return
+	end
+	if kind == "Kick" then
+		local power = if type(data.power) == "number" then data.power else 0.5
+		local ballPosition = context.Ball.GetVisualBallPosition() or feetPosition(root)
+		sparks(ballPosition, WHITE, math.floor(4 + power * 18), 12 + power * 22)
+		if power >= AnimationConfig.PowerKickThreshold then
+			dust(feetPosition(root), 6, 2.2)
+			if player == localPlayer then
+				context.Camera.Shake(0.35, 0.25)
+			end
+		end
+	elseif kind == "Tackle" then
+		dust(feetPosition(root), 10, 2.6)
+		if data.success then
+			local victim = if type(data.victim) == "number" then Players:GetPlayerByUserId(data.victim) else nil
+			local victimRoot = rootOf(victim)
+			sparks(if victimRoot then feetPosition(victimRoot) + Vector3.new(0, 1, 0) else root.Position, WHITE, 16, 26)
+			if player == localPlayer or victim == localPlayer then
+				context.Camera.Shake(0.5, 0.3)
+			end
+		end
+	end
+end
+
+local function onGoal(data: any)
+	if type(data) ~= "table" or type(data.scoringTeam) ~= "string" then
+		return
+	end
+	local color = teamColor(data.scoringTeam)
+	-- The goal that was scored in is the one the other team defends.
+	local side = 1
+	for _, team in GameConfig.Teams do
+		if team.Name ~= data.scoringTeam then
+			side = team.Side
+		end
+	end
+	local pitch = GameConfig.Pitch
+	local goalLine = Vector3.new(side * pitch.Length / 2, pitch.FloorY + 0.5, 0)
+	for _, z in { -pitch.GoalWidth / 2, pitch.GoalWidth / 2 } do
+		confetti(goalLine + Vector3.new(-side * 3, 0, z), color)
+		confetti(goalLine + Vector3.new(-side * 3, 0, z), WHITE)
+	end
+	shockwave(goalLine + Vector3.new(side * pitch.GoalDepth / 2, pitch.GoalHeight / 2, 0), color, 40, 0.7)
+	if not data.practice and not reduced() then
+		context.HUD.Flash(color, 0.5)
+		context.Camera.Shake(0.6, 0.5)
+	end
+end
+
+-- Puffs of dust behind anyone sprinting at speed.
+local function sprintDust()
+	local elapsed = 0
+	RunService.Heartbeat:Connect(function(dt: number)
+		elapsed += dt
+		if elapsed < SPRINT_DUST_INTERVAL then
+			return
+		end
+		elapsed = 0
+		if reduced() then
+			return
+		end
+		for _, player in Players:GetPlayers() do
+			local root = rootOf(player)
+			if root and player:GetAttribute("Sprinting") == true and root.AssemblyLinearVelocity.Magnitude > 16 then
+				dust(feetPosition(root), 1, 1.6)
+			end
+		end
+	end)
+end
+
 -- The player's chosen signature colour (a cosmetic), used for their character trails.
 local function signatureColor(player: Player?, fallback: Color3): Color3
 	local id = player and player:GetAttribute("SignatureColor")
@@ -165,8 +374,6 @@ local function onFx(abilityId: string, userId: number, data: any)
 		return
 	end
 	local color = ability.Color
-	-- TODO(audio): play the ability's sound here.
-
 	if abilityId == "LightningDash" then
 		characterTrail(root, signatureColor(player, color), ability.Params.Seconds)
 		groundRing(feetPosition(root), color, 2, 10, 0.35)
@@ -196,14 +403,19 @@ local function onAwakening(userId: number, ultimateId: string)
 	if not ultimate or not player or not root then
 		return
 	end
-	-- TODO(audio): Awakening sting.
 	shockwave(root.Position, ultimate.Color, 24, 0.6)
+	sparks(root.Position, ultimate.Color, 40, 38)
+	awakeningSparkles(player, root, ultimate.Color)
 	groundRing(feetPosition(root), ultimate.Color, 4, 30, 0.7)
 	local auraDiameter = if ultimateId == "IronTerritory" then ultimate.Params.AuraRadius * 2 else 7
 	awakeningAura(player, ultimate.Color, auraDiameter)
 
 	if player == localPlayer then
 		context.Camera.Punch(14, 0.8)
+		context.Camera.Shake(0.7, 0.6)
+		if not reduced() then
+			context.HUD.Flash(ultimate.Color, 0.45)
+		end
 		context.HUD.ShowBanner("EGO AWAKENING", ultimate.Name, ultimate.Color, 2)
 	else
 		context.HUD.ShowBanner(`{player.DisplayName} AWAKENS`, ultimate.Name, ultimate.Color, 1.6)
@@ -219,6 +431,17 @@ function VfxController.Start(ctx)
 			onAwakening(a, b)
 		end
 	end)
+	BallRemote.OnClientEvent:Connect(function(kind: string, action: any, userId: any, data: any)
+		if kind == "Action" and type(userId) == "number" then
+			onAction(action, userId, data)
+		end
+	end)
+	MatchRemote.OnClientEvent:Connect(function(kind: string, data: any)
+		if kind == "Goal" then
+			onGoal(data)
+		end
+	end)
+	sprintDust()
 end
 
 return VfxController
