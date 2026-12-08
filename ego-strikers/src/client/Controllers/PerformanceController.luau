@@ -75,13 +75,14 @@ local function updateOverlay()
 	end
 	local serverMs = MatchState:GetAttribute("ServerStepMs")
 	overlay.Text = string.format(
-		"FPS          %d%s\nPing         %d ms\nServer step  %s ms\nEffects      %d active\nPhase        %s",
+		"FPS          %d%s\nPing         %d ms\nServer step  %s ms\nEffects      %d active\nPhase        %s\nBots         %s",
 		math.floor(fps + 0.5),
 		if low then "  (reduced)" else "",
 		math.floor(ping + 0.5),
 		if type(serverMs) == "number" then string.format("%.2f", serverMs) else "-",
 		context.Vfx.GetActiveCount(),
-		tostring(MatchState:GetAttribute("Phase") or "-")
+		tostring(MatchState:GetAttribute("Phase") or "-"),
+		tostring(MatchState:GetAttribute("BotDifficulty") or "-")
 	)
 end
 

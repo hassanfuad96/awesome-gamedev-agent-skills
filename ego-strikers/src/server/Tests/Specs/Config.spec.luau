@@ -65,6 +65,23 @@ return function(t)
 		end
 	end)
 
+	t.test("bot difficulty levels only override numbers that exist", function()
+		local settings = BalanceConfig.BotDifficulty
+		t.truthy(settings.Levels[settings.Level], "the default level is not defined")
+		for _, name in settings.Order do
+			t.truthy(settings.Levels[name], `Order lists {name}, which is not a level`)
+		end
+		for name, level in settings.Levels do
+			t.truthy(table.find(settings.Order, name), `{name} is missing from Order`)
+			for key in level.Bots or {} do
+				t.truthy(BalanceConfig.Bots[key] ~= nil, `{name}: Bots has no {key}`)
+			end
+			for key in level.Keeper or {} do
+				t.truthy(BalanceConfig.GoalkeeperBot[key] ~= nil, `{name}: GoalkeeperBot has no {key}`)
+			end
+		end
+	end)
+
 	t.test("a full match is two full teams", function()
 		t.equal(MatchmakingConfig.FullSize, GameConfig.TeamSize * 2)
 	end)

@@ -28,7 +28,10 @@
 -- player's, and Awaken with the ultimate for their role. A bot with a full meter does not
 -- fire at once: BotBrain.shouldAwaken waits for a moment the ultimate is good for.
 --
--- Bots earn nothing and are credited with nothing (no XP, EGO, stats, goals or assists).
+-- Difficulty: BalanceConfig.BotDifficulty has levels (Easy, Normal, Hard, Legend) that
+-- override the tuning. The level is the BotDifficulty attribute on MatchState.
+--
+-- Bots earn nothing and are credited with nothing (no XP, stats, goals or assists).
 -- Tuning: BalanceConfig.Bots and BalanceConfig.GoalkeeperBot.
 
 local Players = game:GetService("Players")
@@ -44,8 +47,11 @@ local BotBrain = require(Shared.Util.BotBrain)
 local KeeperBrain = require(Shared.Util.KeeperBrain)
 local BotAppearance = require(script.Parent.Parent:WaitForChild("Bots"):WaitForChild("BotAppearance"))
 
-local BOTS = BalanceConfig.Bots
-local BOT = BalanceConfig.GoalkeeperBot -- keeper-only numbers
+local BotDifficulty = require(Shared.Util.BotDifficulty)
+local MatchState = ReplicatedStorage:WaitForChild("MatchState")
+-- Outfield and keeper tuning for the current difficulty level (see applyDifficulty).
+local BOTS, BOT, difficulty =
+	BotDifficulty.resolve(BalanceConfig.BotDifficulty, nil, BalanceConfig.Bots, BalanceConfig.GoalkeeperBot)
 local KEEPER = BalanceConfig.Goalkeeper
 local PASS = BalanceConfig.Pass
 local SHOT = BalanceConfig.Shot
@@ -434,7 +440,37 @@ local function wantsBot(teamName: string, index: number, outfieldSoFar: number):
 	return BOTS.Enabled and outfieldSoFar < BOTS.OutfieldPerTeam
 end
 
+-- Switch to another difficulty level. Loadouts and ultimates are chosen when a bot is made,
+-- so every bot is replaced; sync() brings them straight back on the new settings.
+local function applyDifficulty(name: string)
+	BOTS, BOT, difficulty =
+		BotDifficulty.resolve(BalanceConfig.BotDifficulty, name, BalanceConfig.Bots, BalanceConfig.GoalkeeperBot)
+	local keys = {}
+	for key in bots do
+		table.insert(keys, key)
+	end
+	for _, key in keys do
+		removeBot(key)
+	end
+	print(`[BotService] Bot difficulty: {difficulty}`)
+end
+
+-- The BotDifficulty attribute on MatchState is the switch: the server sets it to change
+-- level, and clients read it. Anything that is not a level name is put back.
+local function checkDifficulty()
+	local wanted = MatchState:GetAttribute("BotDifficulty")
+	if wanted == difficulty then
+		return
+	end
+	if BotDifficulty.isLevel(BalanceConfig.BotDifficulty, wanted) then
+		applyDifficulty(wanted)
+	else
+		MatchState:SetAttribute("BotDifficulty", difficulty)
+	end
+end
+
 local function sync()
+	checkDifficulty()
 	if templateState == "Loading" then
 		if now() - templateRequestedAt < TEMPLATE_TIMEOUT_SECONDS then
 			return -- wait for the character rig before spawning anyone
@@ -727,7 +763,7 @@ local function paceFor(bot: Bot, wantSprint: boolean, carrying: boolean): number
 	local phantom = isAwakenedWith(bot, "PhantomRun")
 	local canSprint = BOTS.SprintEnabled and (phantom or bot.sprinting or bot.stamina >= STAMINA.MinToStartSprint)
 	bot.sprinting = wantSprint and canSprint and (phantom or bot.stamina > 0)
-	local speed = if bot.sprinting then MOVEMENT.SprintSpeed else MOVEMENT.WalkSpeed
+	local speed = (if bot.sprinting then MOVEMENT.SprintSpeed else MOVEMENT.WalkSpeed) * BOTS.SpeedMultiplier
 	if phantom then
 		return speed * ULTIMATES.PhantomRun.Params.SpeedMultiplier -- and no slowdown with the ball
 	end
@@ -1027,6 +1063,7 @@ function BotService.Init(allServices)
 end
 
 function BotService.Start()
+	MatchState:SetAttribute("BotDifficulty", difficulty)
 	local created = Instance.new("Folder")
 	created.Name = "Bots"
 	created.Parent = Workspace
@@ -1178,6 +1215,20 @@ function BotService.IsIronTerritoryNear(teamName: string, position: Vector3): bo
 		end
 	end
 	return false
+end
+
+-- The difficulty level in use ("Easy", "Normal", ...).
+function BotService.GetDifficulty(): string
+	return difficulty
+end
+
+-- Change the difficulty level for this server. Returns false for an unknown level.
+function BotService.SetDifficulty(name: string): boolean
+	if not BotDifficulty.isLevel(BalanceConfig.BotDifficulty, name) then
+		return false
+	end
+	MatchState:SetAttribute("BotDifficulty", name) -- picked up by the next sync
+	return true
 end
 
 -- The name shown for a bot ("BOT 7", "GK BOT"), from its model name.

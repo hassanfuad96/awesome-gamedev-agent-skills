@@ -134,6 +134,7 @@ local BalanceConfig = {
 		-- Sprinting. Bots move at the players' speeds (Movement) and spend the same stamina
 		-- (Stamina): they sprint to chase, press and dribble, and walk when it runs out.
 		SprintEnabled = true, -- false: bots only ever walk
+		SpeedMultiplier = 1, -- on walking and sprinting speed (lowered on Easy)
 		SprintToShapeDistance = 28, -- sprint back into position when further than this from it
 
 		-- Abilities. Bots use the players' abilities with the same cooldowns, stamina costs
@@ -195,6 +196,88 @@ local BalanceConfig = {
 		HumanPassBonus = 12, -- prefers passing to players over other bots
 		ClearSpeed = 70, -- under pressure with nobody free
 		ClearLoft = 16,
+	}),
+
+	-- Bot difficulty. Each level overrides some numbers in Bots (outfield) and GoalkeeperBot
+	-- (keeper); anything a level does not mention keeps the value written in those tables,
+	-- so Normal is simply "no changes". Level is what a server starts on. It can be changed
+	-- while the game runs by setting the BotDifficulty attribute on ReplicatedStorage.
+	-- MatchState from the server (see the README), which replaces the bots at once.
+	BotDifficulty = table.freeze({
+		Level = "Normal",
+		Order = table.freeze({ "Easy", "Normal", "Hard", "Legend" }), -- easiest first
+		Levels = table.freeze({
+			-- Slow to react, misses tackles and shots, no skill moves to speak of, never Awakens.
+			Easy = table.freeze({
+				Bots = table.freeze({
+					SpeedMultiplier = 0.9,
+					ThinkSeconds = 0.25,
+					Pressers = 1,
+					TackleChance = 0.35,
+					TackleCooldownSeconds = 2.4,
+					DecisionDelaySeconds = 0.8,
+					ShootRange = 50,
+					ShotChargeMax = 0.75,
+					ShotSpread = 1,
+					PassMinSpace = 12,
+					AbilityUseChance = 0.2,
+					EgoEnabled = false,
+				}),
+				Keeper = table.freeze({
+					ReactionSeconds = 0.4,
+					SprintSpeed = 20,
+					DiveLeadSeconds = 0.3,
+					CollectSpeed = 22,
+				}),
+			}),
+			Normal = table.freeze({}),
+			-- Quicker decisions, cleaner tackles and shots, uses its abilities most of the time.
+			Hard = table.freeze({
+				Bots = table.freeze({
+					ThinkSeconds = 0.1,
+					TackleChance = 0.8,
+					TackleCooldownSeconds = 1.2,
+					DecisionDelaySeconds = 0.3,
+					ShootRange = 68,
+					ShotChargeMin = 0.6,
+					ShotChargeMax = 0.95,
+					ShotSpread = 0.4,
+					AbilityUseChance = 0.8,
+					AbilityRetrySeconds = 1,
+					AwakenForceAfterSeconds = 15,
+				}),
+				Keeper = table.freeze({
+					ReactionSeconds = 0.14,
+					SprintSpeed = 26,
+					DiveLeadSeconds = 0.55,
+				}),
+			}),
+			-- As sharp as the rules allow: three players to the ball, almost no mistakes.
+			-- Bots never get more speed, reach or power than a player has.
+			Legend = table.freeze({
+				Bots = table.freeze({
+					ThinkSeconds = 0.08,
+					Pressers = 3,
+					TackleChance = 0.95,
+					TackleCooldownSeconds = 0.9,
+					DecisionDelaySeconds = 0.2,
+					ShootRange = 72,
+					ShotChargeMin = 0.7,
+					ShotChargeMax = 0.95,
+					ShotSpread = 0.15,
+					PassMinSpace = 6,
+					AbilityUseChance = 1,
+					AbilityRetrySeconds = 0.5,
+					AwakenForceAfterSeconds = 8,
+				}),
+				Keeper = table.freeze({
+					ReactionSeconds = 0.07,
+					SprintSpeed = 26,
+					DiveLeadSeconds = 0.6,
+					CollectSpeed = 40,
+				}),
+			}),
+		}),
 	}),
 
 	-- AI goalkeepers, for a team with no human in goal. They use the Goalkeeper numbers

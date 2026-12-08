@@ -763,6 +763,49 @@ Settings in `BalanceConfig.Bots`: `EgoEnabled`, `Ultimates` (by role), and the t
 numbers (`PredatorRangeFactor`, `PhantomPressure`, `PhantomChaseDistance`, `IronRange`,
 `AwakenForceAfterSeconds`).
 
+### Bot difficulty
+
+Four levels, set in `BalanceConfig.BotDifficulty`. A level is a list of overrides on the
+bot tuning; `Normal` overrides nothing, so it is exactly the numbers in `Bots` and
+`GoalkeeperBot`.
+
+| | Easy | Normal | Hard | Legend |
+|---|---|---|---|---|
+| Speed | 90% | 100% | 100% | 100% |
+| Bots sent to the ball | 1 | 2 | 2 | 3 |
+| Tackle: chance / wait | 35% / 2.4 s | 60% / 1.6 s | 80% / 1.2 s | 95% / 0.9 s |
+| Time on the ball before acting | 0.8 s | 0.45 s | 0.3 s | 0.2 s |
+| Shot: range / wildness | 50 / 1.0 | 62 / 0.7 | 68 / 0.4 | 72 / 0.15 |
+| Uses a ready ability | 20% | 55% | 80% | 100% |
+| EGO and Awakening | off | on | on, sooner | on, soonest |
+| Keeper: reaction / speed | 0.4 s / 20 | 0.22 s / 24 | 0.14 s / 26 | 0.07 s / 26 |
+
+Difficulty changes how well bots decide and how often they make mistakes. It never gives
+them more than a player has: no level raises speed above a player's, or reach, shot power,
+tackle range or stamina. Both teams' bots use the same level.
+
+**Choosing the level.**
+
+- The level a server starts on: `BotDifficulty.Level` in `BalanceConfig` (default `"Normal"`).
+- While the game runs, from the server: set the `BotDifficulty` attribute on
+  `ReplicatedStorage.MatchState`. In Studio, switch to the server view and run this in the
+  command bar:
+
+  ```lua
+  game.ReplicatedStorage.MatchState:SetAttribute("BotDifficulty", "Hard")
+  ```
+
+  Within half a second every bot is replaced by one on the new level (meters, cooldowns and
+  stamina start fresh). A name that is not a level is ignored and the attribute is put back.
+- From your own server code: `BotService.SetDifficulty("Hard")` and `BotService.GetDifficulty()`.
+
+The stats overlay (K) shows the level in use. There is no in-game menu for players to
+change it: on a shared server one player should not set it for everyone, so who may choose
+(a vote, the private-server owner, a separate practice mode) is left to you.
+
+To add or adjust a level, edit `BotDifficulty.Levels`; list any new level in `Order`. A unit
+test checks that every override names a setting that exists.
+
 Settings in `BalanceConfig.Bots`: `SprintEnabled`, `AbilitiesEnabled`, `AbilityUseChance`,
 `Loadouts`, and the trigger distances (`DashChaseMin`, `DashChaseMax`, `DashFreeSpace`,
 `SkillRadius`).
@@ -777,8 +820,8 @@ and `KeeperBrain.luau` (both unit tested); `BallService` applies the rules throu
 - `OutfieldPerTeam` (default 10): lower it for fewer bots, or 0 for goalkeepers only.
 - `FillEmptyTeams` (default true): set false to give bots only to teams that have a player.
 - `Enabled = false` turns outfield bots off; `GoalkeeperBot.Enabled` does the same for keepers.
-- Difficulty: `TackleChance`, `ShotSpread`, `DecisionDelaySeconds`, `AbilityUseChance`,
-  `SprintEnabled`.
+- Difficulty: use the levels in `BotDifficulty` (see Bot difficulty) rather than editing
+  these numbers one at a time.
 
 ### Bot characters and animations
 
@@ -850,6 +893,8 @@ Known limits:
 - [ ] After a few minutes a bot Awakens: it glows, the banner and feed name it, and it lasts 8 seconds.
 - [ ] An Awakened midfielder (blue glow) cannot be tackled; near an Awakened back (orange glow) you move slower with the ball.
 - [ ] To test quickly, set `EGO.Gains.Pass` high in `AbilityConfig` for one run so meters fill in seconds.
+- [ ] The stats overlay (K) shows `Bots  Normal`. From the server view, set the `BotDifficulty` attribute to `Easy`: the bots are replaced, the Output prints the new level, and they tackle and shoot worse and never Awaken.
+- [ ] Set it to `Legend`: three bots go to the ball and they rarely miss a tackle. Set it to `Nonsense`: nothing changes and the attribute goes back.
 - [ ] Play alone: both teams line up with 11 (you, nine numbered bots and a `GK BOT` on yours).
 - [ ] After kickoff the nearest bots go to the ball and the rest keep their shape.
 - [ ] A bot with the ball dribbles towards the other goal, passes when you close it down, and shoots near the box.
@@ -897,7 +942,8 @@ ones to try in playtests:
 
 - **Goalkeeper follow-ups:** a way to choose who plays in goal, penalties, goal kicks and
   corners.
-- **Bot follow-ups:** uploaded shirt textures and hair accessories, difficulty levels, off-the-ball runs, and reduced rewards for matches against bots.
+- **Bot follow-ups:** uploaded shirt textures and hair accessories, a way for players to
+  choose the difficulty, rewards scaled by difficulty, off-the-ball runs, and reduced rewards for matches against bots.
 - **Phase 2 follow-ups:** parties, skill-based matching, region preference, a penalty for
   abandoning, and restoring the EGO meter on rejoin.
 - **Phase 3 follow-ups:** sounds, Awakening animations, 2 or 3 more abilities after the first
