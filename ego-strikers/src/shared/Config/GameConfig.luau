@@ -13,6 +13,9 @@ end
 -- Length is along X, Width along Z. PenaltyDepth / PenaltyWidth are the painted box only
 -- (there are no penalty rules yet).
 local PITCH_SIZES = {
+	-- 100 x 100 studs (28 x 28 m): a small square arena. Very crowded with 11 a side;
+	-- lower TeamSize to 3-5 for room to play.
+	Square = { Length = 100, Width = 100, GoalWidth = 24, GoalHeight = 9, CenterCircleRadius = 9, PenaltyDepth = 16, PenaltyWidth = 44 },
 	-- 40% longer and wider than a real pitch (about 146 x 94 m), with a bigger goal to
 	-- match. Lots of room for long passes, dashes and counter-attacks.
 	Grand = { Length = 520, Width = 336, GoalWidth = 30, GoalHeight = 10, CenterCircleRadius = 46, PenaltyDepth = 82, PenaltyWidth = 200 },
@@ -26,7 +29,7 @@ local PITCH_SIZES = {
 
 -- Change this one line to change the pitch. Everything else (walls, goals, markings, spawn
 -- positions, goal detection, movement bounds) follows from it.
-local PITCH_SIZE = "Grand"
+local PITCH_SIZE = "Square"
 
 local size = PITCH_SIZES[PITCH_SIZE]
 

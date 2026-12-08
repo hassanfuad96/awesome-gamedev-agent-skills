@@ -31,7 +31,7 @@ Rojo syncs it into Studio.
 
 | Area | Done in this sprint |
 |---|---|
-| Arena | A large pitch by default (520 × 336 studs, bigger than a real one); see [Pitch size](#pitch-size). It has markings, rebound walls, invisible ball barriers and two goals with nets. Built at startup by `StadiumService`. |
+| Arena | A small square pitch by default (100 × 100 studs); see [Pitch size](#pitch-size). It has markings, rebound walls, invisible ball barriers and two goals with nets. Built at startup by `StadiumService`. |
 | Ball | A server-owned physics ball with three states: free (rolls with drag), held (dribbling) and dead (after a goal). One owner at a time. |
 | Dribbling | The ball stays in front of the carrier's feet and runs further ahead at speed. The carrier sees a local copy of the ball, so dribbling has no lag. |
 | Passing | Aim with the camera. The server picks the teammate inside a 45° cone and leads the pass to where they are running. With no teammate in the cone, the ball goes along the aim. |
@@ -447,7 +447,7 @@ includes `scorerUserId`. Sound, animation and VFX controllers each listen for th
       white ring. Your own goal is on its left whichever team you are on. N hides it.
 - [ ] On a phone the radar is top-right and covers no button.
 - [ ] A diamond in your team colour floats over your character and returns after a respawn.
-- [ ] The pitch is clearly larger: a sprint from goal to goal takes about 20 seconds.
+- [ ] The pitch is square, 100 × 100 studs: a sprint from goal to goal takes about 4 seconds.
 - [ ] Shooting plays a kick animation, a kick sound and sparks at the ball. A full-power shot
       plays the bigger animation, a louder sound, dust and a small camera shake.
 - [ ] The kicking leg swings forward, not backward, and arms and torso do not twist oddly.
@@ -947,25 +947,27 @@ Known limits:
 
 ## Pitch size
 
-One line in `src/shared/Config/GameConfig.luau` sets the pitch: `local PITCH_SIZE = "Grand"`.
+One line in `src/shared/Config/GameConfig.luau` sets the pitch: `local PITCH_SIZE = "Square"`.
 Walls, goals, markings, spawn positions, goal detection, movement bounds and the radar all
 follow it.
 
 | Preset | Studs | Real size | Goal (studs) | Notes |
 |---|---|---|---|---|
-| `Grand` (default) | 520 × 336 | 146 × 94 m | 30 × 10 | Larger than a real pitch, so 22 players have room to run. |
+| `Square` (default) | 100 × 100 | 28 × 28 m | 24 × 9 | A small square arena. Very crowded with 11 a side; see below. |
+| `Grand` | 520 × 336 | 146 × 94 m | 30 × 10 | Larger than a real pitch. |
 | `Full` | 375 × 243 | 105 × 68 m | 26 × 9 | A real football pitch. |
-| `SevenASide` | 214 × 143 | 60 × 40 m | 24 × 9 | Fits 5 to 7 a side (lower `TeamSize` to match). |
-| `Futsal` | 140 × 84 | 39 × 23.5 m | 24 × 9 | The original arena. Fast and crowded. |
+| `SevenASide` | 214 × 143 | 60 × 40 m | 24 × 9 | Fits 5 to 7 a side. |
+| `Futsal` | 140 × 84 | 39 × 23.5 m | 24 × 9 | The original arena. |
 
-The scale is 1 stud ≈ 0.28 m. At sprint speed (26 studs/s) crossing the `Grand` pitch takes
-about 20 seconds.
+The scale is 1 stud ≈ 0.28 m. At sprint speed (26 studs/s) crossing the `Square` pitch takes
+about 4 seconds.
 
-Passing was retuned for `Grand`: `Pass.MaxSpeed` 100, `Pass.MaxRange` 130,
-`Ball.GroundDragPerSecond` 0.72 (the ball rolls further), `Bots.PassRange` 120 and
-`GoalkeeperBot.ThrowRange` 200. On a smaller preset those make passes long for the space;
-lower them again if you switch back. Shot speed is unchanged, so shots from outside the
-larger box are easier for keepers.
+`TeamSize` is still 11, so `Square` puts 22 characters on 100 × 100 studs, about 20 studs
+apart at kickoff. For room to play, lower `TeamSize` (3 to 5) in the same file.
+
+Passing uses the small-pitch numbers: `Pass.MaxSpeed` 82, `Pass.MaxRange` 90,
+`Ball.GroundDragPerSecond` 0.9, `Bots.PassRange` 85, `GoalkeeperBot.ThrowRange` 150. For
+`Grand` or `Full`, try 100, 130, 0.72, 120 and 200.
 
 ## Tuning
 

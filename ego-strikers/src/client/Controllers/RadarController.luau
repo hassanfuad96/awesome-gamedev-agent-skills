@@ -22,8 +22,10 @@ local Workspace = game:GetService("Workspace")
 local GameConfig = require(ReplicatedStorage:WaitForChild("Shared").Config.GameConfig)
 
 local PITCH = GameConfig.Pitch
-local RADAR_WIDTH = 216
-local RADAR_HEIGHT = math.floor(RADAR_WIDTH * PITCH.Width / PITCH.Length + 0.5)
+-- Fits inside 216 x 140 whatever the pitch's shape.
+local RADAR_FIT = math.min(216 / PITCH.Length, 140 / PITCH.Width)
+local RADAR_WIDTH = math.floor(PITCH.Length * RADAR_FIT + 0.5)
+local RADAR_HEIGHT = math.floor(PITCH.Width * RADAR_FIT + 0.5)
 local UPDATE_SECONDS = 1 / 15
 local GRASS = Color3.fromRGB(22, 70, 40)
 local LINE = Color3.fromRGB(235, 245, 235)

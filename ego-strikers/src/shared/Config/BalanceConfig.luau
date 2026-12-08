@@ -22,7 +22,7 @@ local BalanceConfig = {
 		Density = 0.35,
 		Friction = 0.35,
 		Elasticity = 0.55,
-		GroundDragPerSecond = 0.72, -- exponential decay of rolling speed (lower = rolls further)
+		GroundDragPerSecond = 0.9, -- exponential decay of rolling speed (lower = rolls further)
 		AirDragPerSecond = 0.12,
 		StopSpeed = 0.8,
 
@@ -62,11 +62,11 @@ local BalanceConfig = {
 
 	Pass = table.freeze({
 		MinSpeed = 50,
-		MaxSpeed = 100,
+		MaxSpeed = 82,
 		SpeedPerStud = 0.55,
 		Loft = 3,
 		ConeDegrees = 45, -- teammates inside this cone around the aim can be targeted
-		MaxRange = 130,
+		MaxRange = 90,
 		NoTargetSpeed = 58,
 	}),
 
@@ -191,7 +191,7 @@ local BalanceConfig = {
 		ShotSpread = 0.7, -- 0 = always on line, 1 = as wild as a player's worst
 		PressureRadius = 9, -- an opponent this close makes it look for a pass
 		MaxCarrySeconds = 3.5, -- then it passes if anyone is free
-		PassRange = 120,
+		PassRange = 85,
 		PassMinSpace = 8,
 		HumanPassBonus = 12, -- prefers passing to players over other bots
 		ClearSpeed = 70, -- under pressure with nobody free
@@ -317,7 +317,7 @@ local BalanceConfig = {
 		-- Distribution.
 		HoldMinSeconds = 1.2,
 		HoldMaxSeconds = 2.4,
-		ThrowRange = 200,
+		ThrowRange = 150,
 		ThrowMinSpace = 12, -- only throw to a teammate with this much room
 		ClearSpeed = 95, -- nobody free: kick it long
 		ClearLoft = 34,
