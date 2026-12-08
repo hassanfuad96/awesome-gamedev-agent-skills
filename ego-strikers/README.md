@@ -60,6 +60,12 @@ Rojo syncs it into Studio.
    one player). For the two-player test, open **Test → Clients and Servers**, pick 2 players,
    and click **Start**.
 
+### Without Rojo
+
+`python3 tools/build_place.py` writes `EgoStrikers.rbxlx` from the same project file, using
+only Python. Open that file in Studio and press Play. It is a one-way build: after editing the
+source, run it again and reopen the file. Rojo's live sync is better for day-to-day work.
+
 ## Controls
 
 | Action | PC | Gamepad | Touch |
