@@ -31,7 +31,7 @@ Rojo syncs it into Studio.
 
 | Area | Done in this sprint |
 |---|---|
-| Arena | A full-size pitch by default (375 × 243 studs, about 105 × 68 m); see [Pitch size](#pitch-size). It has markings, rebound walls, invisible ball barriers and two goals with nets. Built at startup by `StadiumService`. |
+| Arena | A large pitch by default (520 × 336 studs, bigger than a real one); see [Pitch size](#pitch-size). It has markings, rebound walls, invisible ball barriers and two goals with nets. Built at startup by `StadiumService`. |
 | Ball | A server-owned physics ball with three states: free (rolls with drag), held (dribbling) and dead (after a goal). One owner at a time. |
 | Dribbling | The ball stays in front of the carrier's feet and runs further ahead at speed. The carrier sees a local copy of the ball, so dribbling has no lag. |
 | Passing | Aim with the camera. The server picks the teammate inside a 45° cone and leads the pass to where they are running. With no teammate in the cone, the ball goes along the aim. |
@@ -86,6 +86,7 @@ source, run it again and reopen the file. Rojo's live sync is better for day-to-
 | Settings | O | (none) | SETTINGS |
 | Find match / cancel / rejoin (lobby servers) | M | (none) | FIND MATCH |
 | Stats overlay (FPS, ping, server step) | K | (none) | (none) |
+| Show or hide the radar | N | (none) | (none) |
 
 Jumping is turned off (`CharacterJumpHeight = 0`), which also hides the mobile jump button.
 Shift lock is off because Left Shift is sprint.
@@ -408,7 +409,18 @@ an Awakened player, and camera shake on hard kicks, tackles, goals and Awakening
 
 ### UI
 
-- **Match feed** under the scoreboard: goals, won tackles and Awakenings, three lines.
+- **Scoreboard** in the top-left corner, laid out like a football broadcast: clock, a
+  three-letter name for each team beside a bar in its colour, and the score on a white
+  block. A tag beside it shows WARM-UP, KICKOFF, GOAL or FULL TIME, and a line below says
+  which team you play for.
+- **Banner strip:** goal, countdown and Awakening banners sit on a dark band across the
+  screen, edged in the colour of the team concerned.
+- **Radar** (`RadarController`): a small map of the pitch with a dot for every player and
+  bot in team colours, a yellow dot for the ball and a white-ringed dot for you. It is
+  turned so your team always attacks to the right. Bottom-left on PC and gamepad, top-right
+  on touch screens. N hides it.
+- **Player indicator:** a diamond in your team colour over your own character.
+- **Match feed** at the top centre: goals, won tackles and Awakenings, three lines.
 - **Results screen** at full time: winner, score, and both teams with goals, assists and
   tackles (replaces the plain "BLUE WINS" banner). Your rewards card sits below it.
 - **Settings menu** (O or SETTINGS): effects, menu and crowd volume, camera shake, and
@@ -429,6 +441,13 @@ includes `scorerUserId`. Sound, animation and VFX controllers each listen for th
 
 ### Phase 5 test checklist
 
+- [ ] The scoreboard is top-left: clock, BLU, score, RED. It does not cover the LOADOUT button
+      or, on a phone, any touch control.
+- [ ] The radar shows 22 dots that move with the players, the ball in yellow and you with a
+      white ring. Your own goal is on its left whichever team you are on. N hides it.
+- [ ] On a phone the radar is top-right and covers no button.
+- [ ] A diamond in your team colour floats over your character and returns after a respawn.
+- [ ] The pitch is clearly larger: a sprint from goal to goal takes about 20 seconds.
 - [ ] Shooting plays a kick animation, a kick sound and sparks at the ball. A full-power shot
       plays the bigger animation, a louder sound, dust and a small camera shake.
 - [ ] The kicking leg swings forward, not backward, and arms and torso do not twist oddly.
@@ -893,8 +912,6 @@ Known limits:
   should pay less.
 - Up to 21 bots run on the server, each with a Humanoid. Check the server step in the stats
   overlay (K); lower `OutfieldPerTeam` if it is too high.
-- Passing range is still tuned for the small pitch (see Pitch size), so bots play short on
-  the full-size pitch.
 
 ### Bot test checklist
 
@@ -930,22 +947,25 @@ Known limits:
 
 ## Pitch size
 
-One line in `src/shared/Config/GameConfig.luau` sets the pitch: `local PITCH_SIZE = "Full"`.
-Walls, goals, markings, spawn positions, goal detection and movement bounds all follow it.
+One line in `src/shared/Config/GameConfig.luau` sets the pitch: `local PITCH_SIZE = "Grand"`.
+Walls, goals, markings, spawn positions, goal detection, movement bounds and the radar all
+follow it.
 
 | Preset | Studs | Real size | Goal (studs) | Notes |
 |---|---|---|---|---|
-| `Full` (default) | 375 × 243 | 105 × 68 m | 26 × 9 | A real football pitch, for the default 11 a side. |
+| `Grand` (default) | 520 × 336 | 146 × 94 m | 30 × 10 | Larger than a real pitch, so 22 players have room to run. |
+| `Full` | 375 × 243 | 105 × 68 m | 26 × 9 | A real football pitch. |
 | `SevenASide` | 214 × 143 | 60 × 40 m | 24 × 9 | Fits 5 to 7 a side (lower `TeamSize` to match). |
 | `Futsal` | 140 × 84 | 39 × 23.5 m | 24 × 9 | The original arena. Fast and crowded. |
 
-The scale is 1 stud ≈ 0.28 m. Sprint speed (26 studs/s, about 7 m/s) is close to a real
-player's, so crossing the full pitch takes about 14 seconds at a sprint.
+The scale is 1 stud ≈ 0.28 m. At sprint speed (26 studs/s) crossing the `Grand` pitch takes
+about 20 seconds.
 
-Passing and shooting were tuned on the futsal pitch and have not been changed: a pass rolls
-about 90 studs and targets teammates within 90, which is a quarter of the full pitch. For a
-long-ball game on `Full`, raise `Pass.MaxRange`, `Pass.MaxSpeed` and `Shot.MaxSpeed` in
-`BalanceConfig`, or lower `Ball.GroundDragPerSecond`.
+Passing was retuned for `Grand`: `Pass.MaxSpeed` 100, `Pass.MaxRange` 130,
+`Ball.GroundDragPerSecond` 0.72 (the ball rolls further), `Bots.PassRange` 120 and
+`GoalkeeperBot.ThrowRange` 200. On a smaller preset those make passes long for the space;
+lower them again if you switch back. Shot speed is unchanged, so shots from outside the
+larger box are easier for keepers.
 
 ## Tuning
 

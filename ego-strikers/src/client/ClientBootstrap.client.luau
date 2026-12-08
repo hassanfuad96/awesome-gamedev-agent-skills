@@ -17,6 +17,7 @@ local AnimationController = require(controllers.AnimationController)
 local ResultsController = require(controllers.ResultsController)
 local PerformanceController = require(controllers.PerformanceController)
 local MatchmakingController = require(controllers.MatchmakingController)
+local RadarController = require(controllers.RadarController)
 
 local context = {
 	HUD = HUDController,
@@ -52,3 +53,4 @@ AnimationController.Start(context)
 ResultsController.Start(context)
 PerformanceController.Start(context)
 MatchmakingController.Start(context)
+RadarController.Start(context)

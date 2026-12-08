@@ -152,34 +152,75 @@ local function build()
 	scale.Parent = gui
 	refs.Scale = scale
 
-	-- Scoreboard
+	-- Scoreboard: a broadcast-style strip in the top-left corner, below Roblox's own
+	-- buttons.  [ clock ][| BLU ][ 0 ][ 0 ][ RED |]  phase
 	local board = Instance.new("Frame")
 	board.Name = "Scoreboard"
-	board.AnchorPoint = Vector2.new(0.5, 0)
-	board.Position = UDim2.new(0.5, 0, 0, 8)
-	board.Size = UDim2.fromOffset(320, 66)
-	board.BackgroundColor3 = COLORS.Panel
-	board.BackgroundTransparency = 0.15
-	corner(board, 10)
-	stroke(board, COLORS.Blue, 2)
-	refs.BlueName = label(board, "BlueName", "BLUE", UDim2.fromOffset(80, 22), UDim2.fromOffset(10, 8), FONT)
-	refs.BlueName.TextColor3 = COLORS.Blue
-	refs.RedName = label(board, "RedName", "RED", UDim2.fromOffset(80, 22), UDim2.fromOffset(230, 8), FONT)
-	refs.RedName.TextColor3 = COLORS.Red
-	refs.Score = label(board, "Score", "0 - 0", UDim2.fromOffset(120, 34), UDim2.fromOffset(100, 4), FONT)
+	board.Position = UDim2.fromOffset(12, 58)
+	board.Size = UDim2.fromOffset(400, 50)
+	board.BackgroundTransparency = 1
+
+	local function block(name: string, x: number, width: number, color: Color3, transparency: number): Frame
+		local f = Instance.new("Frame")
+		f.Name = name
+		f.Position = UDim2.fromOffset(x, 0)
+		f.Size = UDim2.fromOffset(width, 34)
+		f.BackgroundColor3 = color
+		f.BackgroundTransparency = transparency
+		f.BorderSizePixel = 0
+		f.Parent = board
+		return f
+	end
+	local function abbreviation(teamName: string): string
+		return string.upper(string.sub(teamName, 1, 3))
+	end
+	local DARK_TEXT = Color3.fromRGB(14, 16, 24)
+
+	local clock = block("Clock", 0, 62, COLORS.Panel, 0.05)
+	refs.Timer = label(clock, "Timer", "5:00", UDim2.new(1, -10, 1, -12), UDim2.fromOffset(5, 6), FONT)
+
+	block("BlueBar", 64, 6, COLORS.Blue, 0)
+	local blueName = block("BlueTeam", 70, 70, COLORS.Panel, 0.05)
+	refs.BlueName = label(blueName, "BlueName", abbreviation(GameConfig.Teams[1].Name), UDim2.new(1, -12, 1, -14), UDim2.fromOffset(6, 7), FONT)
+
+	-- Both scores share one frame so a goal can pulse them together.
+	local scores = block("Scores", 140, 76, COLORS.White, 0)
 	refs.ScoreScale = Instance.new("UIScale")
-	refs.ScoreScale.Parent = refs.Score
-	refs.Timer = label(board, "Timer", "5:00", UDim2.fromOffset(120, 20), UDim2.fromOffset(100, 40))
-	refs.Phase = label(board, "Phase", "", UDim2.fromOffset(80, 16), UDim2.fromOffset(10, 40))
-	refs.Phase.TextColor3 = COLORS.Muted
-	refs.TeamTag = label(board, "TeamTag", "", UDim2.fromOffset(80, 16), UDim2.fromOffset(230, 40))
+	refs.ScoreScale.Parent = scores
+	refs.ScoreBlue = label(scores, "ScoreBlue", "0", UDim2.new(0.5, -6, 1, -8), UDim2.fromOffset(3, 4), FONT)
+	refs.ScoreBlue.TextColor3 = DARK_TEXT
+	refs.ScoreRed = label(scores, "ScoreRed", "0", UDim2.new(0.5, -6, 1, -8), UDim2.new(0.5, 3, 0, 4), FONT)
+	refs.ScoreRed.TextColor3 = DARK_TEXT
+	local divider = Instance.new("Frame")
+	divider.AnchorPoint = Vector2.new(0.5, 0.5)
+	divider.Position = UDim2.fromScale(0.5, 0.5)
+	divider.Size = UDim2.new(0, 2, 0.6, 0)
+	divider.BackgroundColor3 = DARK_TEXT
+	divider.BackgroundTransparency = 0.6
+	divider.BorderSizePixel = 0
+	divider.Parent = scores
+
+	local redName = block("RedTeam", 216, 70, COLORS.Panel, 0.05)
+	refs.RedName = label(redName, "RedName", abbreviation(GameConfig.Teams[2].Name), UDim2.new(1, -12, 1, -14), UDim2.fromOffset(6, 7), FONT)
+	block("RedBar", 286, 6, COLORS.Red, 0)
+
+	-- Phase tag (KICKOFF, GOAL, PRACTICE...) to the right; hidden while play is on.
+	local phaseTag = block("PhaseTag", 296, 100, COLORS.Ego, 0)
+	refs.PhaseTag = phaseTag
+	refs.Phase = label(phaseTag, "Phase", "", UDim2.new(1, -10, 1, -16), UDim2.fromOffset(5, 8), FONT)
+	refs.Phase.TextColor3 = DARK_TEXT
+
+	-- Which side you are on, under the strip.
+	refs.TeamTag = label(board, "TeamTag", "", UDim2.fromOffset(200, 12), UDim2.fromOffset(2, 37))
+	refs.TeamTag.TextXAlignment = Enum.TextXAlignment.Left
+	refs.TeamTag.TextStrokeTransparency = 0.5
 	board.Parent = gui
 
 	-- Match feed: the last few events, newest at the bottom.
 	local feed = Instance.new("Frame")
 	feed.Name = "Feed"
 	feed.AnchorPoint = Vector2.new(0.5, 0)
-	feed.Position = UDim2.new(0.5, 0, 0, 80)
+	feed.Position = UDim2.new(0.5, 0, 0, 10)
 	feed.Size = UDim2.fromOffset(420, FEED_LINES * 18)
 	feed.BackgroundTransparency = 1
 	local feedLayout = Instance.new("UIListLayout")
@@ -197,10 +238,34 @@ local function build()
 	banner.Size = UDim2.fromOffset(520, 130)
 	banner.BackgroundTransparency = 1
 	banner.Visible = false
+	-- A dark band across the whole screen behind the text, edged in the banner's colour.
+	local strip = Instance.new("Frame")
+	strip.Name = "Strip"
+	strip.AnchorPoint = Vector2.new(0.5, 0.5)
+	strip.Position = UDim2.fromScale(0.5, 0.5)
+	strip.Size = UDim2.fromOffset(4000, 140)
+	strip.BackgroundColor3 = COLORS.Panel
+	strip.BackgroundTransparency = 0.35
+	strip.BorderSizePixel = 0
+	strip.ZIndex = 0
+	for _, y in { 0, 1 } do
+		local line = Instance.new("Frame")
+		line.Name = if y == 0 then "TopLine" else "BottomLine"
+		line.AnchorPoint = Vector2.new(0, y)
+		line.Position = UDim2.fromScale(0, y)
+		line.Size = UDim2.new(1, 0, 0, 4)
+		line.BackgroundColor3 = COLORS.White
+		line.BorderSizePixel = 0
+		line.Parent = strip
+	end
+	strip.Parent = banner
+	refs.BannerStrip = strip
 	refs.BannerTitle = label(banner, "Title", "", UDim2.new(1, 0, 0, 84), UDim2.fromOffset(0, 0), FONT)
+	refs.BannerTitle.ZIndex = 2
 	refs.BannerTitle.TextStrokeTransparency = 0.2
 	refs.BannerSub = label(banner, "Subtitle", "", UDim2.new(1, 0, 0, 30), UDim2.fromOffset(0, 90))
 	refs.BannerSub.TextStrokeTransparency = 0.4
+	refs.BannerSub.ZIndex = 2
 	refs.BannerScale = Instance.new("UIScale")
 	refs.BannerScale.Parent = banner
 	banner.Parent = gui
@@ -454,6 +519,8 @@ local function showBanner(title: string, subtitle: string, color: Color3, second
 	refs.BannerTitle.Text = title
 	refs.BannerTitle.TextColor3 = color
 	refs.BannerSub.Text = subtitle
+	refs.BannerStrip.TopLine.BackgroundColor3 = color
+	refs.BannerStrip.BottomLine.BackgroundColor3 = color
 	refs.Banner.Visible = true
 	bannerUntil = os.clock() + seconds
 	UiFx.pulse(refs.BannerScale, 1.35)
@@ -547,7 +614,8 @@ local function update()
 			UiFx.pulse(refs.ScoreScale, 1.5, 0.5)
 		end
 		lastScoreText = scoreText
-		refs.Score.Text = scoreText
+		refs.ScoreBlue.Text = tostring(MatchState:GetAttribute("ScoreBlue") or 0)
+		refs.ScoreRed.Text = tostring(MatchState:GetAttribute("ScoreRed") or 0)
 	end
 	if phase == "Playing" then
 		local left = endsAt - now
@@ -562,10 +630,12 @@ local function update()
 	end
 	-- On a lobby server the warm-up never ends, so call it what it is.
 	local inLobby = MatchState:GetAttribute("ServerRole") == "Lobby"
-	refs.Phase.Text = if phase == "Playing" then "" elseif inLobby then "PRACTICE" else string.upper(phase)
+	local PHASE_NAMES = { Waiting = "WARM-UP", Countdown = "KICKOFF", GoalScored = "GOAL", Ended = "FULL TIME" }
+	refs.Phase.Text = if phase == "Playing" then "" elseif inLobby then "PRACTICE" else (PHASE_NAMES[phase] or string.upper(phase))
+	refs.PhaseTag.Visible = refs.Phase.Text ~= ""
 
 	local team = localPlayer.Team
-	refs.TeamTag.Text = if team then string.upper(team.Name) else "SPECTATOR"
+	refs.TeamTag.Text = if team then `YOU PLAY FOR {string.upper(team.Name)}` else "SPECTATOR"
 	refs.TeamTag.TextColor3 = if team then team.TeamColor.Color else COLORS.Muted
 
 	-- Countdown banner overrides others.
@@ -573,6 +643,8 @@ local function update()
 		local left = math.ceil(endsAt - now)
 		refs.BannerTitle.Text = if left > 0 then tostring(left) else "GO!"
 		refs.BannerTitle.TextColor3 = COLORS.White
+		refs.BannerStrip.TopLine.BackgroundColor3 = COLORS.White
+		refs.BannerStrip.BottomLine.BackgroundColor3 = COLORS.White
 		refs.BannerSub.Text = "Kickoff"
 		refs.Banner.Visible = true
 		bannerUntil = os.clock() + 0.6

@@ -13,6 +13,9 @@ end
 -- Length is along X, Width along Z. PenaltyDepth / PenaltyWidth are the painted box only
 -- (there are no penalty rules yet).
 local PITCH_SIZES = {
+	-- 40% longer and wider than a real pitch (about 146 x 94 m), with a bigger goal to
+	-- match. Lots of room for long passes, dashes and counter-attacks.
+	Grand = { Length = 520, Width = 336, GoalWidth = 30, GoalHeight = 10, CenterCircleRadius = 46, PenaltyDepth = 82, PenaltyWidth = 200 },
 	-- 105 x 68 m. Built for 11 a side: with 5 a side there is a lot of open grass.
 	Full = { Length = 375, Width = 243, GoalWidth = 26, GoalHeight = 9, CenterCircleRadius = 33, PenaltyDepth = 59, PenaltyWidth = 144 },
 	-- 60 x 40 m, a 7-a-side pitch. A good fit for 5 a side with room to run.
@@ -23,7 +26,7 @@ local PITCH_SIZES = {
 
 -- Change this one line to change the pitch. Everything else (walls, goals, markings, spawn
 -- positions, goal detection, movement bounds) follows from it.
-local PITCH_SIZE = "Full"
+local PITCH_SIZE = "Grand"
 
 local size = PITCH_SIZES[PITCH_SIZE]
 
