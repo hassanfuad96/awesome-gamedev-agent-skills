@@ -7,6 +7,7 @@
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -80,6 +81,24 @@ function CameraController.PlayGoalCinematic(scoringTeam: string)
 	end
 	cinematicEndsAt = os.clock() + CINEMATIC_SECONDS
 	setMode("Cinematic")
+end
+
+-- Brief field-of-view kick (Awakening, Power Shot). Never takes control away.
+local baseFieldOfView: number? = nil
+local punchTween: Tween? = nil
+function CameraController.Punch(degrees: number, seconds: number)
+	local camera = Workspace.CurrentCamera
+	baseFieldOfView = baseFieldOfView or camera.FieldOfView
+	if punchTween then
+		punchTween:Cancel()
+	end
+	camera.FieldOfView = (baseFieldOfView :: number) + degrees
+	punchTween = TweenService:Create(
+		camera,
+		TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ FieldOfView = baseFieldOfView }
+	)
+	;(punchTween :: Tween):Play()
 end
 
 local function update(dt: number)

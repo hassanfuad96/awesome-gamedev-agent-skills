@@ -129,6 +129,19 @@ function PlayerService.ResetStats(player: Player)
 	end
 end
 
+-- Spend stamina for an ability. Returns false (spending nothing) if there is not enough.
+function PlayerService.TrySpendStamina(player: Player, amount: number): boolean
+	local state = states[player]
+	if not state or state.stamina < amount then
+		return false
+	end
+	if amount > 0 then
+		state.stamina -= amount
+		state.lastDrainAt = Workspace:GetServerTimeNow()
+	end
+	return true
+end
+
 function PlayerService.ResetStamina(player: Player)
 	local state = states[player]
 	if state then
@@ -141,6 +154,7 @@ function PlayerService.Step(dt: number)
 	local now = Workspace:GetServerTimeNow()
 	local frozen = services.MatchService.IsMovementFrozen()
 	local carrier = services.BallService.GetCarrier()
+	local abilities = services.AbilityService
 
 	for player, state in states do
 		local root, humanoid = PlayerService.GetCharacterParts(player)
@@ -152,7 +166,9 @@ function PlayerService.Step(dt: number)
 		local canSprint = state.stamina > 0 and (state.sprinting or state.stamina >= STAMINA.MinToStartSprint)
 		state.sprinting = state.sprintHeld and moving and canSprint and not frozen
 
-		if state.sprinting then
+		if state.sprinting and abilities.IsSprintFree(player) then
+			state.lastDrainAt = now -- Phantom Run: sprint without draining
+		elseif state.sprinting then
 			state.stamina = math.max(0, state.stamina - STAMINA.SprintDrainPerSecond * dt)
 			state.lastDrainAt = now
 		elseif now - state.lastDrainAt >= STAMINA.RegenDelaySeconds then
@@ -160,9 +176,10 @@ function PlayerService.Step(dt: number)
 		end
 
 		local speed = if state.sprinting then MOVE.SprintSpeed else MOVE.WalkSpeed
-		if carrier == player then
+		if carrier == player and not abilities.IgnoresCarrySlowdown(player) then
 			speed *= MOVE.CarrySpeedMultiplier
 		end
+		speed *= abilities.GetSpeedMultiplier(player)
 		if now < state.recoverUntil then
 			speed *= MOVE.RecoverySpeedMultiplier
 		end

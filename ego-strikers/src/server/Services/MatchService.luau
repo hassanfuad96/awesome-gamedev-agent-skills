@@ -214,6 +214,8 @@ local function startNewMatch()
 	for _, player in Players:GetPlayers() do
 		services.PlayerService.ResetStats(player)
 		services.PlayerService.ResetStamina(player)
+		services.EgoService.Reset(player)
+		services.AbilityService.ResetForMatch(player)
 	end
 	startCountdown(GameConfig.CountdownSeconds)
 end
@@ -221,6 +223,7 @@ end
 local function endMatch()
 	matchRemaining = 0
 	services.BallService.MarkDead()
+	services.AbilityService.EndAllAwakenings()
 	setPhase("Ended", GameConfig.ResultsSeconds)
 	local results = {}
 	for name, score in scores do
@@ -259,6 +262,14 @@ function MatchService.OnGoal(info)
 	if info.assist then
 		services.PlayerService.AddStat(info.assist, "Assists", 1)
 	end
+	-- EGO before the phase changes: gains only count while Playing.
+	if info.scorer then
+		services.EgoService.AddGain(info.scorer, "Goal")
+	end
+	if info.assist then
+		services.EgoService.AddGain(info.assist, "Assist")
+	end
+	services.AbilityService.EndAllAwakenings()
 
 	matchRemaining = math.max(0, phaseEndsAt - now()) -- clock stops during the celebration
 	kickoffTeam = info.concedingTeam

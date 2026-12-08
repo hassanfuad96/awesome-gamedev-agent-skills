@@ -7,6 +7,10 @@
 --
 -- Pass, shoot and tackle requests arrive on BallRemote and are validated here.
 -- Clients only send intent (an action and an aim direction); the server decides the result.
+-- Ability shots (Power Shot, Curve Shot) come in through KickFromCarrier from AbilityService.
+--
+-- EGO events detected here: completed pass, interception, beating a defender while
+-- dribbling, shot on target and clean tackle (see AbilityConfig.Ego).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -45,6 +49,22 @@ local noPickupUntil: { [Player]: number } = {}
 local chargeStartedAt: { [Player]: number } = {}
 local tackleReadyAt: { [Player]: number } = {}
 
+-- The most recent kick, for pass / interception / shot-on-target credit.
+type KickRecord = { player: Player, teamName: string?, kind: string, time: number, onTargetAwarded: boolean }
+local lastKick: KickRecord? = nil
+local PASS_CREDIT_SECONDS = 4
+local SHOT_CREDIT_SECONDS = 3
+
+-- Curve Shot in flight.
+type CurveState = { side: number, acceleration: number, endsAt: number }
+local curve: CurveState? = nil
+
+-- Opponents the carrier has gone past this possession (dribble credit).
+local BEAT_CHALLENGE_RADIUS = 6
+local BEAT_CLEAR_DISTANCE = 7
+local challengers: { [Player]: boolean } = {}
+local beaten: { [Player]: boolean } = {}
+
 local function now(): number
 	return Workspace:GetServerTimeNow()
 end
@@ -70,6 +90,7 @@ local function createBall(): Part
 	part.CustomPhysicalProperties = PhysicalProperties.new(BALL.Density, BALL.Friction, BALL.Elasticity, 1, 1)
 	part.CanTouch = false -- goals and pickups use server checks, not .Touched
 	part:SetAttribute("CarrierUserId", 0)
+	part:SetAttribute("ShotStyle", "")
 
 	local attachment = Instance.new("Attachment")
 	attachment.Name = "HoldAttachment"
@@ -131,7 +152,31 @@ local function setCarrier(player: Player?)
 	ball:SetAttribute("CarrierUserId", if player then player.UserId else 0)
 end
 
+local function creditPossessionChange(player: Player)
+	local record = lastKick
+	lastKick = nil
+	if not record or record.player == player or now() - record.time > PASS_CREDIT_SECONDS then
+		return
+	end
+	local receiverTeam = teamName(player)
+	if receiverTeam == nil or record.teamName == nil then
+		return
+	end
+	if receiverTeam == record.teamName then
+		if record.kind == "Pass" and record.player.Parent ~= nil then
+			services.EgoService.AddGain(record.player, "Pass")
+		end
+	else
+		services.EgoService.AddGain(player, "Interception")
+	end
+end
+
 local function gainPossession(player: Player)
+	creditPossessionChange(player)
+	curve = nil
+	ball:SetAttribute("ShotStyle", "")
+	table.clear(challengers)
+	table.clear(beaten)
 	setCarrier(player)
 	ball.CanCollide = false
 	align.Position = ball.Position
@@ -154,7 +199,8 @@ local function release()
 end
 
 -- Launch the ball from the carrier's feet on the side they are kicking towards.
-local function kick(player: Player, root: BasePart, humanoid: Humanoid, velocity: Vector3)
+-- kind: "Pass" or "Shot" (for EGO credit). style: visual style replicated to clients.
+local function kick(player: Player, root: BasePart, humanoid: Humanoid, velocity: Vector3, kind: string, style: string?)
 	local direction = BallMath.flatUnit(velocity) or BallMath.flatUnit(root.CFrame.LookVector) or Vector3.zAxis
 	local facing = CFrame.lookAt(root.Position, root.Position + direction)
 	local start = BallMath.dribblePoint(facing, root.Size, humanoid.HipHeight, Vector3.zero, RADIUS, BALL)
@@ -163,6 +209,9 @@ local function kick(player: Player, root: BasePart, humanoid: Humanoid, velocity
 	ball.AssemblyLinearVelocity = velocity
 	ball.AssemblyAngularVelocity = BallMath.rollingAngularVelocity(velocity, RADIUS)
 	kickImmunityUntil[player] = now() + BALL.KickerImmunitySeconds
+	curve = nil
+	ball:SetAttribute("ShotStyle", style or "")
+	lastKick = { player = player, teamName = teamName(player), kind = kind, time = now(), onTargetAwarded = false }
 end
 
 local function teammatesOf(player: Player)
@@ -214,8 +263,11 @@ local function onShoot(player: Player, aim: Vector3)
 	end
 
 	local aimFlat = BallMath.flatUnit(aim) or BallMath.flatUnit(root.CFrame.LookVector) or Vector3.new(0, 0, -1)
-	local velocity = BallMath.shotVelocity(aimFlat, aim.Y, charge, rng:NextNumber(-1, 1), SHOT)
-	kick(player, root, humanoid, velocity)
+	local speedMultiplier, spreadMultiplier = services.AbilityService.GetShotModifiers(player)
+	local roll = rng:NextNumber(-1, 1) * spreadMultiplier
+	local velocity = BallMath.shotVelocity(aimFlat, aim.Y, charge, roll, SHOT)
+	velocity = Vector3.new(velocity.X * speedMultiplier, velocity.Y, velocity.Z * speedMultiplier)
+	kick(player, root, humanoid, velocity, "Shot", if speedMultiplier > 1 then "Predator" else nil)
 end
 
 local function onPass(player: Player, aim: Vector3)
@@ -227,14 +279,29 @@ local function onPass(player: Player, aim: Vector3)
 		return
 	end
 	local aimFlat = BallMath.flatUnit(aim) or BallMath.flatUnit(root.CFrame.LookVector) or Vector3.new(0, 0, -1)
-	local target = BallMath.choosePassTarget(ball.Position, aimFlat, teammatesOf(player), PASS)
+	-- Field Vision widens the cone, adds pace and leads runners further.
+	local tuning = PASS
+	local lead = 0
+	local vision = services.AbilityService.GetPassModifiers(player)
+	if vision then
+		local boosted = table.clone(PASS)
+		boosted.ConeDegrees = vision.coneDegrees
+		boosted.MinSpeed *= vision.speedMultiplier
+		boosted.MaxSpeed *= vision.speedMultiplier
+		boosted.NoTargetSpeed *= vision.speedMultiplier
+		tuning = boosted
+		lead = vision.lead
+	end
+	local target = BallMath.choosePassTarget(ball.Position, aimFlat, teammatesOf(player), tuning)
 	local velocity
 	if target then
-		velocity = BallMath.passVelocity(ball.Position, target.position, target.velocity, PASS)
+		local runDirection = BallMath.flatUnit(target.velocity)
+		local aimPoint = if runDirection then target.position + runDirection * lead else target.position
+		velocity = BallMath.passVelocity(ball.Position, aimPoint, target.velocity, tuning)
 	else
-		velocity = aimFlat * PASS.NoTargetSpeed + Vector3.new(0, PASS.Loft, 0)
+		velocity = aimFlat * tuning.NoTargetSpeed + Vector3.new(0, tuning.Loft, 0)
 	end
-	kick(player, root, humanoid, velocity)
+	kick(player, root, humanoid, velocity, "Pass", if vision then "Vision" else nil)
 end
 
 local function onTackle(player: Player)
@@ -242,7 +309,8 @@ local function onTackle(player: Player)
 	if t < (tackleReadyAt[player] or 0) then
 		return
 	end
-	tackleReadyAt[player] = t + TACKLE.CooldownSeconds
+	local rangeMultiplier, cooldownOverride = services.AbilityService.GetTackleModifiers(player)
+	tackleReadyAt[player] = t + (cooldownOverride or TACKLE.CooldownSeconds)
 	if not live or not playEnabled or services.MatchService.IsMovementFrozen() then
 		return
 	end
@@ -254,6 +322,7 @@ local function onTackle(player: Player)
 
 	local victim = carrier
 	local success = false
+	local wrongFootSeconds = nil
 	if victim and victim ~= player and player.Team ~= nil and victim.Team ~= player.Team then
 		local victimRoot = services.PlayerService.GetCharacterParts(victim)
 		if victimRoot then
@@ -261,7 +330,11 @@ local function onTackle(player: Player)
 			local distance = offset.Magnitude
 			local look = BallMath.flatUnit(root.CFrame.LookVector) or Vector3.zAxis
 			local facing = distance < 2 or look:Dot(offset / distance) >= TACKLE.FacingDot
-			success = distance <= TACKLE.Range and facing
+			success = distance <= TACKLE.Range * rangeMultiplier and facing
+			if success and services.AbilityService.IsTackleImmune(victim) then
+				success = false -- Quick Turn, Elastico or Phantom Run
+				wrongFootSeconds = services.AbilityService.GetWrongFootSeconds(victim)
+			end
 		end
 	end
 
@@ -274,8 +347,10 @@ local function onTackle(player: Player)
 		local toward = BallMath.flatUnit(root.Position - ball.Position) or Vector3.zAxis
 		ball.AssemblyLinearVelocity = toward * TACKLE.PopSpeed + Vector3.new(0, TACKLE.PopLoft, 0)
 		recordTouch(player)
+		services.EgoService.AddGain(player, "Tackle")
+		lastKick = nil -- a won tackle is not an interception
 	else
-		services.PlayerService.ApplyRecovery(player, TACKLE.WhiffRecoverySeconds)
+		services.PlayerService.ApplyRecovery(player, wrongFootSeconds or TACKLE.WhiffRecoverySeconds)
 	end
 end
 
@@ -322,6 +397,27 @@ local function updateHeld()
 	)
 	align.Position = target
 	ball.AssemblyAngularVelocity = BallMath.rollingAngularVelocity(root.AssemblyLinearVelocity, RADIUS)
+
+	-- Dribble credit: an opponent who closed you down and is now behind you, at a distance.
+	local look = BallMath.flatUnit(root.CFrame.LookVector) or Vector3.zAxis
+	for _, other in Players:GetPlayers() do
+		if other == player or not other.Team or other.Team == player.Team or beaten[other] then
+			continue
+		end
+		local otherRoot = services.PlayerService.GetCharacterParts(other)
+		if not otherRoot then
+			continue
+		end
+		local offset = BallMath.flat(otherRoot.Position - root.Position)
+		local distance = offset.Magnitude
+		if distance <= BEAT_CHALLENGE_RADIUS then
+			challengers[other] = true
+		elseif challengers[other] and distance >= BEAT_CLEAR_DISTANCE and look:Dot(offset / distance) < -0.2 then
+			challengers[other] = nil
+			beaten[other] = true
+			services.EgoService.AddGain(player, "Dribble")
+		end
+	end
 end
 
 local function applyDrag(dt: number)
@@ -360,6 +456,7 @@ local function tryPickup()
 			continue
 		end
 		local distance = BallMath.flat(ballPosition - root.Position).Magnitude
+			- services.AbilityService.GetPickupBonus(player)
 		if distance < bestDistance then
 			best = player
 			bestDistance = distance
@@ -367,6 +464,48 @@ local function tryPickup()
 	end
 	if best then
 		gainPossession(best)
+	end
+end
+
+local function applyCurve(dt: number)
+	local active = curve
+	if not active then
+		return
+	end
+	if now() > active.endsAt then
+		curve = nil
+		return
+	end
+	local velocity = ball.AssemblyLinearVelocity
+	ball.AssemblyLinearVelocity = velocity + BallMath.curveAcceleration(velocity, active.side, active.acceleration) * dt
+end
+
+-- A shot that reaches the attacked goal's mouth (net, post or bar) is on target.
+local function checkShotOnTarget()
+	local record = lastKick
+	if not record or record.kind ~= "Shot" or record.onTargetAwarded or now() - record.time > SHOT_CREDIT_SECONDS then
+		return
+	end
+	local attackedSide = nil
+	for _, team in GameConfig.Teams do
+		if record.teamName ~= nil and team.Name ~= record.teamName then
+			attackedSide = team.Side
+		end
+	end
+	if not attackedSide then
+		return
+	end
+	local p = ball.Position
+	local margin = 1.5
+	if
+		attackedSide * p.X > PITCH.Length / 2 - margin
+		and math.abs(p.Z) < PITCH.GoalWidth / 2 + margin
+		and p.Y < PITCH.FloorY + PITCH.GoalHeight + margin
+	then
+		record.onTargetAwarded = true
+		if record.player.Parent ~= nil then
+			services.EgoService.AddGain(record.player, "ShotOnTarget")
+		end
 	end
 end
 
@@ -406,6 +545,8 @@ function BallService.Step(dt: number)
 		updateHeld()
 	else
 		applyDrag(dt)
+		applyCurve(dt)
+		checkShotOnTarget()
 		if live and playEnabled then
 			tryPickup()
 		end
@@ -422,6 +563,9 @@ function BallService.Reset(position: Vector3?)
 	ball.AssemblyAngularVelocity = Vector3.zero
 	table.clear(touchHistory)
 	table.clear(chargeStartedAt)
+	lastKick = nil
+	curve = nil
+	ball:SetAttribute("ShotStyle", "")
 	live = true
 end
 
@@ -441,6 +585,28 @@ function BallService.SetPlayEnabled(enabled: boolean)
 	if not enabled then
 		release()
 	end
+end
+
+-- Ability kicks. opts: { kind: "Shot" | "Pass", style: string?, curve: {side, acceleration, seconds}? }
+-- Returns false if the player is not the carrier or play is not allowed.
+function BallService.KickFromCarrier(player: Player, velocity: Vector3, opts): boolean
+	if carrier ~= player or not live or not playEnabled or not BallMath.isFiniteVector(velocity) then
+		return false
+	end
+	local root, humanoid = services.PlayerService.GetCharacterParts(player)
+	if not root or not humanoid then
+		return false
+	end
+	chargeStartedAt[player] = nil
+	kick(player, root, humanoid, velocity, opts.kind, opts.style)
+	if opts.curve then
+		curve = {
+			side = opts.curve.side,
+			acceleration = opts.curve.acceleration,
+			endsAt = now() + opts.curve.seconds,
+		}
+	end
+	return true
 end
 
 function BallService.GetBall(): Part

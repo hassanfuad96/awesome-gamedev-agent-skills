@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local AbilityConfig = require(Shared.Config.AbilityConfig)
 local BalanceConfig = require(Shared.Config.BalanceConfig)
 local BallMath = require(Shared.Util.BallMath)
 
@@ -26,6 +27,31 @@ local ball: BasePart? = nil
 local proxy: BasePart
 local ring: BasePart
 local blendUntil = 0
+local shownStyle: string? = nil
+
+-- Trail colour per shot style (set on the ball by the server's ShotStyle attribute).
+local DEFAULT_TRAIL = Color3.fromRGB(120, 200, 255)
+local STYLE_COLORS = {
+	PowerShot = AbilityConfig.Abilities.PowerShot.Color,
+	CurveShot = AbilityConfig.Abilities.CurveShot.Color,
+	Vision = AbilityConfig.Abilities.FieldVision.Color,
+	Predator = AbilityConfig.Ultimates.PredatorStrike.Color,
+}
+
+-- Local-only change to the replicated trail: other clients do the same from the attribute.
+local function updateTrail(realBall: BasePart)
+	local style = realBall:GetAttribute("ShotStyle")
+	if style == shownStyle then
+		return
+	end
+	shownStyle = style
+	local trail = realBall:FindFirstChildOfClass("Trail")
+	if trail then
+		local color = STYLE_COLORS[style] or DEFAULT_TRAIL
+		trail.Color = ColorSequence.new(color)
+		trail.Lifetime = if STYLE_COLORS[style] then 0.5 else 0.25
+	end
+end
 
 local function makeProxy(): BasePart
 	local part = Instance.new("Part")
@@ -107,6 +133,7 @@ local function onRender(dt: number)
 		end
 	end
 	local realBall = ball :: BasePart
+	updateTrail(realBall)
 	local carrier = carrierPlayer()
 	local now = os.clock()
 

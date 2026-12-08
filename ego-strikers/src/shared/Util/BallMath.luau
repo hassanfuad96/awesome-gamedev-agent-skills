@@ -162,6 +162,71 @@ function BallMath.passVelocity(origin: Vector3, targetPosition: Vector3, targetV
 	return direction * speed + Vector3.new(0, t.Loft, 0)
 end
 
+export type PowerShotTuning = {
+	Speed: number,
+	SpreadDeg: number,
+	MinLoft: number,
+	LoftScale: number,
+}
+
+-- Power Shot: fixed high speed along the aim; camera pitch sets the height.
+function BallMath.powerShotVelocity(
+	aimFlat: Vector3,
+	aimPitch: number,
+	neutralPitch: number,
+	roll: number,
+	t: PowerShotTuning
+): Vector3
+	local spread = math.rad(t.SpreadDeg) * math.clamp(roll, -1, 1)
+	local direction = CFrame.Angles(0, spread, 0):VectorToWorldSpace(aimFlat)
+	local loft = math.max(t.MinLoft, t.MinLoft + (aimPitch - neutralPitch) * t.LoftScale)
+	return direction * t.Speed + Vector3.new(0, loft, 0)
+end
+
+export type CurveTuning = {
+	Speed: number,
+	LaunchAngleDeg: number,
+	MinBendDistance: number,
+	MaxBendDistance: number,
+	Loft: number,
+}
+
+-- Curve Shot. The ball leaves at LaunchAngleDeg off the aim, on the outside, then a sideways
+-- acceleration bends it back so it rejoins the aim line at the distance of the goal.
+-- Bends towards the middle of the pitch (Z = 0), like a winger's shot to the far post.
+-- Returns the launch velocity, the bend side (+1 / -1, see curveAcceleration) and the
+-- sideways acceleration in studs/s^2.
+function BallMath.curveShot(
+	origin: Vector3,
+	aimFlat: Vector3,
+	goalCenter: Vector3,
+	t: CurveTuning
+): (Vector3, number, number)
+	local lateral = Vector3.yAxis:Cross(aimFlat) -- perpendicular to the aim, horizontal
+	local side = 1
+	if math.abs(origin.Z) > 4 and lateral.Z * origin.Z > 0 then
+		side = -1 -- flip so the bend points towards Z = 0
+	end
+	local bend = lateral * side
+	local tanAngle = math.tan(math.rad(t.LaunchAngleDeg))
+	local launch = (aimFlat - bend * tanAngle).Unit
+
+	local distance = math.clamp(BallMath.flat(goalCenter - origin).Magnitude, t.MinBendDistance, t.MaxBendDistance)
+	-- Lateral offset at `distance` is distance * tan; cover it in time distance / speed.
+	local acceleration = 2 * t.Speed * t.Speed * tanAngle / distance
+
+	return launch * t.Speed + Vector3.new(0, t.Loft, 0), side, acceleration
+end
+
+-- Sideways acceleration for a curving ball, perpendicular to its current horizontal travel.
+function BallMath.curveAcceleration(velocity: Vector3, side: number, acceleration: number): Vector3
+	local flatDirection = BallMath.flatUnit(velocity)
+	if not flatDirection then
+		return Vector3.zero
+	end
+	return Vector3.yAxis:Cross(flatDirection) * side * acceleration
+end
+
 -- Formation slot position. side: -1 or 1 (the half the team defends).
 function BallMath.formationPosition(side: number, depth: number, lateral: number, floorY: number): Vector3
 	-- Attacking towards -side: left is -Z for the team defending -X, +Z for the other.

@@ -10,6 +10,8 @@ local services = {
 	StadiumService = require(servicesFolder.StadiumService),
 	PlayerService = require(servicesFolder.PlayerService),
 	BallService = require(servicesFolder.BallService),
+	EgoService = require(servicesFolder.EgoService),
+	AbilityService = require(servicesFolder.AbilityService),
 	ScoringService = require(servicesFolder.ScoringService),
 	MatchService = require(servicesFolder.MatchService),
 }
@@ -20,6 +22,8 @@ local START_ORDER = {
 	"StadiumService",
 	"PlayerService",
 	"BallService",
+	"EgoService",
+	"AbilityService",
 	"ScoringService",
 	"MatchService",
 }
@@ -33,6 +37,7 @@ end
 
 RunService.Heartbeat:Connect(function(dt: number)
 	services.MatchService.Step(dt)
+	services.AbilityService.Step(dt)
 	services.PlayerService.Step(dt)
 	services.BallService.Step(dt)
 	services.ScoringService.Step(dt)

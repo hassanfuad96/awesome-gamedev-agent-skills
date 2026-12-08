@@ -1,11 +1,17 @@
 # EGO STRIKERS: Roblox starter project
 
-Sprint 001, "Football Foundation", from the EGO STRIKERS game design document: one pitch, one
-ball, and the core football actions, all decided by the server. The project is managed with
-[Rojo](https://rojo.space): the Luau source lives in `src/`, and Rojo syncs it into Studio.
+The EGO STRIKERS prototype, built from the game design document in phases:
 
-> **Status: written, not yet run.** The code has not been opened in Studio or checked with
-> selene or luau-lsp. Treat the first Play session as the real test, and use the checklist
+- **Phase 1 (Sprint 001, "Football Foundation"):** one pitch, one ball, and the core football
+  actions, all decided by the server.
+- **Phase 3 ("Abilities and EGO Awakening"):** ability loadouts, six abilities, the EGO meter
+  and three Awakening ultimates. See [Phase 3](#phase-3-abilities-and-ego-awakening).
+
+The project is managed with [Rojo](https://rojo.space): the Luau source lives in `src/`, and
+Rojo syncs it into Studio.
+
+> **Status: written, not yet run.** Neither phase has been opened in Studio or checked with
+> selene or luau-lsp. Treat the first Play session as the real test, and use the checklists
 > below.
 
 ## What's in it
@@ -25,8 +31,6 @@ ball, and the core football actions, all decided by the server. The project is m
 | Camera | Over-the-shoulder follow camera (drag or right mouse to rotate, zoom 9 to 26), an optional ball cam, and a short orbit of the goal after a score. |
 | Anti-exploit | Rate limits on every remote. Clients only send an action and an aim direction. The server checks possession, range, cooldowns and match phase before anything happens. |
 
-`AbilityConfig` holds the six starting abilities, the slot rules and the EGO gain values from
-the design doc. Nothing reads it yet; it sets the data shape for Phase 3.
 
 ## Run it
 
@@ -54,9 +58,120 @@ the design doc. Nothing reads it yet; it sets the data shape for Phase 3.
 | Tackle | R | B | TACKLE |
 | Sprint | Hold Left Shift | L2 | SPRINT (toggle) |
 | Ball cam | C | Y | BALL CAM |
+| Ability slots 1-4 | Q / Z / X / V | L1 / R1 / D-pad left / D-pad right | Ability tiles |
+| EGO Awakening | G | R3 | EGO tile |
+| Loadout menu | L | Back / Select | LOADOUT |
 
 Jumping is turned off (`CharacterJumpHeight = 0`), which also hides the mobile jump button.
 Shift lock is off because Left Shift is sprint.
+
+## Phase 3: abilities and EGO Awakening
+
+### Loadout
+
+Each player equips four abilities and one ultimate from the loadout menu (L or the LOADOUT
+button). The server checks every change:
+
+| Slot | Accepts | Launch abilities |
+|---|---|---|
+| 1 | Movement | Lightning Dash, Quick Turn |
+| 2 | Dribbling | Elastico |
+| 3 | Shooting | Power Shot, Curve Shot |
+| 4 | Vision or Defence | Field Vision |
+| Ultimate | - | Predator Strike, Phantom Run, Iron Territory |
+
+- Each ability has a Power cost, and a build can spend at most `MaxBuildPower` (10) in slots
+  1 to 4. With only six launch abilities every combination fits; the budget starts to matter
+  when stronger abilities are added.
+- Swapping an ability puts that slot on a 3-second cooldown, so swapping can't reset a
+  cooldown.
+- You can't change your build while Awakened.
+- Everyone starts with Quick Turn, Elastico, Power Shot, Field Vision and Predator Strike.
+  Loadouts aren't saved yet (that's Phase 4).
+
+### Abilities
+
+| Ability | Needs ball | Cooldown / stamina | Effect |
+|---|---|---|---|
+| Lightning Dash | No | 6 s / 15 | Burst in your running direction; you keep the ball. |
+| Quick Turn | No | 4 s / 8 | Snap to face your aim and burst; untackleable for 0.3 s. |
+| Elastico | Yes | 7 s / 12 | Sidestep towards your aim side; untackleable for 0.55 s. A defender who tackles during it is wrong-footed for 1.1 s. Counts as a dribble if an opponent is within 9 studs. |
+| Power Shot | Yes | 10 s / 10 | Instant 165-stud/s shot along your aim with almost no spread. Camera pitch sets the height. |
+| Curve Shot | Yes | 10 s / 10 | Launches 14° wide of your aim, then bends back onto the aim line at the distance of the goal. It bends towards the middle of the pitch, like a winger's shot to the far post. |
+| Field Vision | No | 12 s / 0 | For 5 s you see every player through walls (only on your screen), and your passes get a 70° cone, 15% more pace, and 6 extra studs of lead on runners. |
+
+All numbers are in `src/shared/Config/AbilityConfig.luau`.
+
+### EGO meter
+
+The server fills the meter from validated events, and only while the match clock is running:
+
+| Event | EGO | Cap per minute |
+|---|---|---|
+| Beat a defender while dribbling (they closed you down and are now behind you), or an Elastico next to one | +5 | 20 |
+| A teammate collects your pass | +3 | 15 |
+| Collect a pass or shot kicked by an opponent | +6 | 30 |
+| Clean tackle | +5 | 25 |
+| Shot reaches the goal mouth (net, post or bar) | +5 | 20 |
+| Assist | +12 | - |
+| Goal | +20 | - |
+
+The caps stop farming, for example two teammates passing back and forth. The meter doesn't
+fill during your own Awakening, and it resets at the start of each match.
+
+### EGO Awakening
+
+With a full meter, press G (or tap EGO) during play. The meter empties and you Awaken for
+8 seconds: an aura and light that everyone sees, a ground ring, a camera kick and a banner.
+Your equipped ultimate is active for the whole Awakening:
+
+| Ultimate | Role | Effect |
+|---|---|---|
+| Predator Strike | Striker | Charged shots fly 30% faster with no spread, and you collect loose balls from 1.5 studs further. |
+| Phantom Run | Winger | 35% faster, free sprinting, no slowdown while carrying, and you can't be tackled. |
+| Iron Territory | Defender | Tackle range ×1.6 and a 0.35 s tackle cooldown. Opposing carriers within 12 studs move 20% slower (the ring shows the area). |
+
+A goal or full time ends every Awakening.
+
+### How it's built
+
+- **AbilityService** (server) owns loadouts, cooldowns, ability effects, Awakening and the
+  aura. BallService and PlayerService ask it for modifiers (shot speed and spread, pickup
+  radius, tackle range and cooldown, tackle immunity, move speed, pass bonuses), so each
+  effect lives in one place.
+- **EgoService** (server) owns the meter, the gain table, the per-minute caps and the
+  "only while Playing" rule. BallService reports pass, interception, dribble, tackle and
+  shot-on-target events; MatchService reports goals and assists.
+- **Movement is predicted.** Dash, Quick Turn and Elastico move your character on your own
+  screen at once, because characters are client-owned in Roblox anyway. The server still
+  checks the slot, cooldown, stamina and phase, and applies every gameplay effect (immunity,
+  wrong-footing, EGO). A rejected request (rare, for example a cooldown race) means the move
+  happened with no gameplay effect.
+- **Shots are not predicted.** Power Shot and Curve Shot are server kicks (`KickFromCarrier`).
+  The curve is a sideways acceleration applied by BallService every frame while the ball flies.
+- **The client shows, the server decides.** AbilityController and the HUD read the
+  replicated attributes (`Slot1..4`, `ReadyAt1..4`, `Ego`, `Awakened`, `AwakeningEndsAt`,
+  `Ultimate`) to show cooldowns and grey out abilities, so the client doesn't send hopeless
+  requests. VfxController draws every effect locally from `Fx` and `Awakening` events.
+- **Sounds:** none yet; `VfxController` marks where to add them (`TODO(audio)`).
+
+### Phase 3 test checklist
+
+Run with **Clients and Servers** and 2 players, plus a solo Play session for the loadout.
+
+- [ ] The ability tiles show TURN / ELASTICO / POWER / VISION with their keys, and the EGO tile shows 0%.
+- [ ] Each ability goes on cooldown (the number counts down), costs stamina, and greys out without the ball or stamina it needs.
+- [ ] Lightning Dash and Quick Turn move you at once; Quick Turn faces your aim.
+- [ ] Elastico while being tackled: the tackle misses and the defender is slowed for about a second.
+- [ ] Power Shot is much faster than a full charged shot, with a red trail and a shockwave.
+- [ ] Curve Shot from a wing visibly bends back towards your aim, with a purple trail.
+- [ ] Field Vision outlines the other player through walls, on your screen only, for 5 seconds.
+- [ ] The loadout menu: equipping Lightning Dash replaces Quick Turn, the power total updates, the slot shows a 3-second cooldown, and the choice survives a respawn.
+- [ ] EGO rises for: a pass the other player collects (if on your team), a clean tackle, a shot at goal, and a goal (+20). It doesn't rise in the warm-up or during the countdown.
+- [ ] Passing back and forth stops giving EGO after the cap (5 passes in a minute).
+- [ ] At 100% the bar pulses and "EGO FULL" shows. G Awakens: aura, ring, camera kick and banner on both screens, with an 8-second timer.
+- [ ] Phantom Run: noticeably faster and can't be tackled. Iron Territory: tackles reach further and come back almost at once, and a carrier inside the ring slows down. Predator Strike: charged shots have no spread.
+- [ ] Scoring during an Awakening ends it; a new match resets EGO and cooldowns.
 
 ## Sprint 001 test checklist
 
@@ -85,9 +200,10 @@ src/
 │   ├── Config/
 │   │   ├── GameConfig      match rules, pitch, teams, formation
 │   │   ├── BalanceConfig   speeds, stamina, ball, shot, pass, tackle, rate limits
-│   │   └── AbilityConfig   Phase 3 data (abilities, slots, EGO gains)
+│   │   └── AbilityConfig   abilities, ultimates, slots, power budget, EGO gains and caps
 │   └── Util/
-│       ├── BallMath        pure maths: dribble point, shot/pass velocity, pass target, formation
+│       ├── BallMath        pure maths: dribble point, shot/pass/power/curve velocity, pass target, formation
+│       ├── Loadout         pure loadout rules: slot categories, power budget, menu options
 │       └── RateLimiter     token bucket
 ├── server/                 → ServerScriptService.EgoStrikersServer
 │   ├── Bootstrap.server    loads services; one ordered Heartbeat step
@@ -95,7 +211,9 @@ src/
 │       ├── AntiExploitService  rate limits, payload type checks
 │       ├── StadiumService      builds the arena
 │       ├── PlayerService       stamina, sprint, walk speed, recovery, leaderstats
-│       ├── BallService         possession, dribble, pass, shoot, tackle
+│       ├── BallService         possession, dribble, pass, shoot, tackle, curve, EGO events
+│       ├── EgoService          EGO meter, gains, per-minute caps
+│       ├── AbilityService      loadouts, abilities, cooldowns, Awakening, ultimate modifiers
 │       ├── ScoringService      goal-line check, scorer/assist credit
 │       └── MatchService        teams, slots, phases, timer, score, kickoffs
 └── client/                 → StarterPlayerScripts.EgoStrikersClient
@@ -103,8 +221,11 @@ src/
     └── Controllers/
         ├── InputController   PC / gamepad / touch → remotes
         ├── CameraController  shoulder follow, ball cam, goal cinematic
-        ├── BallController    local dribble proxy, possession ring
-        └── HUDController     scoreboard, banners, bars, touch buttons
+        ├── BallController    local dribble proxy, possession ring, shot-style trail
+        ├── AbilityController ability / Awakening input, readiness, movement prediction
+        ├── VfxController     ability and Awakening effects
+        ├── LoadoutController loadout menu
+        └── HUDController     scoreboard, banners, bars, ability tiles, touch buttons
 ```
 
 Remotes (`ReplicatedStorage.Remotes`) are defined in `default.project.json`:
@@ -114,7 +235,8 @@ Remotes (`ReplicatedStorage.Remotes`) are defined in `default.project.json`:
 | `BallRemote` | client → server | `"ChargeStart"` · `"Shoot", aim: Vector3` · `"Pass", aim: Vector3` · `"Tackle"` |
 | `PlayerRemote` | client → server | `"Sprint", held: boolean` |
 | `MatchRemote` | server → all | `"Goal", {scoringTeam, scorer?, assist?, ownGoalBy?, practice}` · `"MatchEnded", {Blue, Red}` |
-| `AbilityRemote` | reserved | Phase 3; no handler yet |
+| `AbilityRemote` | client → server | `"Use", slot: 1-4, aim: Vector3?` · `"Ultimate"` · `"Equip", slot: 1-5, id: string` (5 = ultimate) |
+| `AbilityRemote` | server → clients | `"Fx", abilityId, userId, data?` and `"Awakening", userId, ultimateId` to all · `"EquipResult", ok, reason?` to the requester |
 
 Match state is replicated through attributes on `ReplicatedStorage.MatchState`: `Phase`,
 `PhaseEndsAt` (server time), `MatchRemaining`, `ScoreBlue` and `ScoreRed`. Possession is
@@ -148,9 +270,11 @@ ones to try in playtests:
 
 - **Phase 2:** matchmaking across servers (MemoryStore + TeleportService), a `MinPlayersToStart`
   that fits the queue, rejoin handling, and a full results screen.
-- **Phase 3:** `AbilityService` built on `AbilityConfig`, the EGO meter, Awakening, and the
-  six starting abilities.
-- **Phase 4:** a `DataService` (session-locked DataStore), XP, coins and persistent stats.
+- **Phase 3 follow-ups:** sounds, Awakening animations, 2 or 3 more abilities after the first
+  balance tests (a Defence-category ability for slot 4 first), and the remaining ultimates from
+  the design doc (Emperor's Curve, Spatial Collapse).
+- **Phase 4:** a `DataService` (session-locked DataStore), XP, coins, persistent stats, saved
+  loadouts and ability unlocks (every ability is unlocked for now).
 - **Phase 5:** animations (kick, tackle, celebration), sound, VFX, and authored UI that replaces
   the code-built HUD.
 - **Art:** `StadiumService` skips building if `Workspace` already has a model named `Stadium`.

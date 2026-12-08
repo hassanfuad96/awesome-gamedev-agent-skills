@@ -11,6 +11,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local AbilityConfig = require(Shared.Config.AbilityConfig)
 local GameConfig = require(Shared.Config.GameConfig)
 local BalanceConfig = require(Shared.Config.BalanceConfig)
 
@@ -26,6 +27,7 @@ local COLORS = {
 	White = Color3.fromRGB(240, 244, 255),
 	Muted = Color3.fromRGB(120, 130, 150),
 	Charge = Color3.fromRGB(255, 210, 60),
+	Ego = Color3.fromRGB(255, 200, 40),
 	Overcharge = Color3.fromRGB(255, 90, 60),
 }
 local FONT = Enum.Font.GothamBlack
@@ -37,6 +39,7 @@ local context
 local gui: ScreenGui
 local refs: { [string]: any } = {}
 local touchButtons: { [string]: TextButton }? = nil
+local abilityButtons = { Slots = {} :: { TextButton }, Ego = (nil :: any) :: TextButton, Loadout = (nil :: any) :: TextButton }
 local bannerUntil = 0
 
 -- Small builders --------------------------------------------------------------------------
@@ -173,11 +176,12 @@ local function build()
 	local _, staminaFill = bar(bottom, "Stamina", COLORS.Blue, UDim2.new(0.5, 0, 1, -24), 260)
 	refs.StaminaFill = staminaFill
 	label(bottom, "StaminaLabel", "STAMINA", UDim2.fromOffset(80, 12), UDim2.new(0.5, -130, 1, -40))
-	local egoBack, egoFill = bar(bottom, "Ego", COLORS.Muted, UDim2.new(0.5, 0, 1, -2), 260)
+	local _, egoFill = bar(bottom, "Ego", COLORS.Ego, UDim2.new(0.5, 0, 1, -2), 260)
 	egoFill.Size = UDim2.fromScale(0, 1)
-	egoBack.BackgroundTransparency = 0.6
-	label(bottom, "EgoLabel", "EGO - unlocks in Phase 3", UDim2.fromOffset(180, 12), UDim2.new(0.5, -130, 1, -18)).TextColor3 =
-		COLORS.Muted
+	refs.EgoFill = egoFill
+	refs.EgoLabel = label(bottom, "EgoLabel", "EGO 0%", UDim2.fromOffset(260, 12), UDim2.new(0.5, -130, 1, -18))
+	refs.EgoLabel.TextXAlignment = Enum.TextXAlignment.Left
+	refs.EgoLabel.TextColor3 = COLORS.Ego
 	local chargeBack, chargeFill = bar(bottom, "Charge", COLORS.Charge, UDim2.new(0.5, 0, 1, -56), 200)
 	chargeBack.Visible = false
 	refs.ChargeBack = chargeBack
@@ -207,21 +211,92 @@ local function build()
 			Pass = touchButton(pad, "Pass", "PASS", 80, UDim2.fromOffset(80, 210), COLORS.White),
 			Tackle = touchButton(pad, "Tackle", "TACKLE", 80, UDim2.fromOffset(200, 72), COLORS.Red),
 			Sprint = touchButton(pad, "Sprint", "SPRINT", 68, UDim2.fromOffset(92, 118), COLORS.Charge),
-			Skill = touchButton(pad, "Skill", "SKILL", 60, UDim2.fromOffset(118, 36), COLORS.Muted),
 			BallCam = touchButton(gui, "BallCam", "BALL CAM", 58, UDim2.new(1, -46, 0, 46), COLORS.White),
 		}
-		;(touchButtons :: any).Skill.AutoButtonColor = false
-		;(touchButtons :: any).Skill.TextTransparency = 0.6
 		pad.Parent = gui
 	end
+
+	-- Ability tiles + EGO button. A row above the bars on PC; a column beside the touch pad.
+	local isTouch = UserInputService.TouchEnabled
+	local abilityFrame = Instance.new("Frame")
+	abilityFrame.Name = "Abilities"
+	abilityFrame.BackgroundTransparency = 1
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 8)
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	if isTouch then
+		layout.FillDirection = Enum.FillDirection.Vertical
+		abilityFrame.AnchorPoint = Vector2.new(1, 1)
+		abilityFrame.Position = UDim2.new(1, -286, 1, -16)
+		abilityFrame.Size = UDim2.fromOffset(62, 5 * 62 + 4 * 8)
+	else
+		layout.FillDirection = Enum.FillDirection.Horizontal
+		abilityFrame.AnchorPoint = Vector2.new(0.5, 1)
+		abilityFrame.Position = UDim2.new(0.5, 0, 1, -104)
+		abilityFrame.Size = UDim2.fromOffset(5 * 62 + 4 * 8, 62)
+	end
+	layout.Parent = abilityFrame
+
+	local function tile(order: number, keyText: string): TextButton
+		local b = Instance.new("TextButton")
+		b.Name = `Tile{order}`
+		b.LayoutOrder = order
+		b.Size = UDim2.fromOffset(62, 62)
+		b.BackgroundColor3 = COLORS.Panel
+		b.BackgroundTransparency = 0.15
+		b.Text = ""
+		b.AutoButtonColor = true
+		corner(b, 10)
+		stroke(b, COLORS.Muted, 2)
+		local name = label(b, "AbilityName", "", UDim2.new(1, -6, 0, 16), UDim2.new(0, 3, 1, -19), FONT)
+		name.Name = "AbilityName"
+		local cooldown = label(b, "Cooldown", "", UDim2.new(1, 0, 0, 30), UDim2.fromOffset(0, 10), FONT)
+		cooldown.Name = "Cooldown"
+		if not isTouch then
+			local key = label(b, "Key", keyText, UDim2.fromOffset(16, 14), UDim2.fromOffset(4, 3))
+			key.TextColor3 = COLORS.Muted
+		end
+		b.Parent = abilityFrame
+		return b
+	end
+	for slot, slotInfo in AbilityConfig.Slots do
+		abilityButtons.Slots[slot] = tile(slot, slotInfo.Key)
+	end
+	local egoButton = tile(#AbilityConfig.Slots + 1, AbilityConfig.UltimateKey)
+	egoButton.Name = "EgoButton"
+	;(egoButton:FindFirstChild("AbilityName") :: TextLabel).Text = "EGO"
+	abilityButtons.Ego = egoButton
+	abilityFrame.Parent = gui
+
+	local loadoutButton = Instance.new("TextButton")
+	loadoutButton.Name = "LoadoutButton"
+	loadoutButton.AnchorPoint = Vector2.new(1, 0)
+	loadoutButton.Position = if isTouch then UDim2.new(1, -86, 0, 22) else UDim2.new(1, -16, 0, 16)
+	loadoutButton.Size = UDim2.fromOffset(120, 34)
+	loadoutButton.BackgroundColor3 = COLORS.Panel
+	loadoutButton.BackgroundTransparency = 0.15
+	loadoutButton.Font = FONT
+	loadoutButton.TextScaled = true
+	loadoutButton.TextColor3 = COLORS.White
+	loadoutButton.Text = if isTouch then "LOADOUT" else "LOADOUT (L)"
+	corner(loadoutButton, 8)
+	stroke(loadoutButton, COLORS.Ego, 2)
+	local loadoutPadding = Instance.new("UIPadding")
+	loadoutPadding.PaddingTop = UDim.new(0, 6)
+	loadoutPadding.PaddingBottom = UDim.new(0, 6)
+	loadoutPadding.Parent = loadoutButton
+	loadoutButton.Parent = gui
+	abilityButtons.Loadout = loadoutButton
 
 	-- Keyboard hints
 	if UserInputService.KeyboardEnabled then
 		local hint = label(
 			gui,
 			"KeyHints",
-			"Hold LMB/F shoot  ·  E pass  ·  R tackle  ·  Shift sprint  ·  C ball cam",
-			UDim2.fromOffset(520, 18),
+			"Hold LMB/F shoot  ·  E pass  ·  R tackle  ·  Shift sprint  ·  Q Z X V abilities  ·  G Awaken  ·  C ball cam",
+			UDim2.fromOffset(700, 18),
 			UDim2.new(0, 12, 1, -28)
 		)
 		hint.TextXAlignment = Enum.TextXAlignment.Left
@@ -236,6 +311,56 @@ end
 local function formatTime(seconds: number): string
 	seconds = math.max(0, math.ceil(seconds))
 	return string.format("%d:%02d", seconds // 60, seconds % 60)
+end
+
+local function updateAbilities()
+	local abilityController = context.Ability
+	for slot, button in abilityButtons.Slots do
+		local id = abilityController.GetAbilityId(slot)
+		local ability = id and AbilityConfig.Abilities[id]
+		local nameLabel = button:FindFirstChild("AbilityName") :: TextLabel
+		local cooldownLabel = button:FindFirstChild("Cooldown") :: TextLabel
+		local buttonStroke = button:FindFirstChildOfClass("UIStroke") :: UIStroke
+		nameLabel.Text = if ability then ability.Short else "-"
+		buttonStroke.Color = if ability then ability.Color else COLORS.Muted
+
+		local remaining = abilityController.GetCooldownRemaining(slot)
+		cooldownLabel.Text = if remaining > 0 then tostring(math.ceil(remaining)) else ""
+		local blocked = abilityController.GetBlockReason(slot) ~= nil
+		nameLabel.TextTransparency = if blocked then 0.55 else 0
+		button.BackgroundTransparency = if blocked then 0.45 else 0.1
+	end
+
+	-- EGO meter and button.
+	local ego = localPlayer:GetAttribute("Ego") or 0
+	local max = AbilityConfig.Ego.MeterMax
+	local awakened = localPlayer:GetAttribute("Awakened") == true
+	local ultimateId = localPlayer:GetAttribute("Ultimate")
+	local ultimate = AbilityConfig.Ultimates[ultimateId]
+	local egoStroke = abilityButtons.Ego:FindFirstChildOfClass("UIStroke") :: UIStroke
+	local egoCooldown = abilityButtons.Ego:FindFirstChild("Cooldown") :: TextLabel
+
+	if awakened then
+		local endsAt = localPlayer:GetAttribute("AwakeningEndsAt") or 0
+		local left = math.max(0, endsAt - Workspace:GetServerTimeNow())
+		refs.EgoFill.Size = UDim2.fromScale(math.clamp(left / AbilityConfig.Ego.AwakeningSeconds, 0, 1), 1)
+		refs.EgoFill.BackgroundColor3 = if ultimate then ultimate.Color else COLORS.Ego
+		refs.EgoLabel.Text = `AWAKENED · {if ultimate then ultimate.Name else ""} · {math.ceil(left)}s`
+		egoCooldown.Text = tostring(math.ceil(left))
+		egoStroke.Color = if ultimate then ultimate.Color else COLORS.Ego
+	else
+		local full = ego >= max
+		local pulse = 0.5 + 0.5 * math.sin(os.clock() * 8)
+		refs.EgoFill.Size = UDim2.fromScale(math.clamp(ego / max, 0, 1), 1)
+		refs.EgoFill.BackgroundColor3 = if full then COLORS.Ego:Lerp(COLORS.White, pulse * 0.6) else COLORS.Ego
+		local hint = if UserInputService.TouchEnabled then "tap EGO" else "press G"
+		refs.EgoLabel.Text = if full
+			then `EGO FULL · {hint} · {if ultimate then ultimate.Name else ""}`
+			else `EGO {math.floor(ego / max * 100)}%`
+		egoCooldown.Text = ""
+		egoStroke.Color = if full then COLORS.Ego:Lerp(COLORS.White, pulse) else COLORS.Muted
+	end
+	abilityButtons.Ego.BackgroundTransparency = if context.Ability.CanAwaken() or awakened then 0.1 else 0.45
 end
 
 local function showBanner(title: string, subtitle: string, color: Color3, seconds: number)
@@ -325,6 +450,8 @@ local function update()
 		refs.ChargeFill.BackgroundColor3 = if charge > BalanceConfig.Shot.SweetSpotEnd then COLORS.Overcharge else COLORS.Charge
 	end
 
+	updateAbilities()
+
 	-- Contextual buttons: dim what you cannot do right now.
 	if touchButtons then
 		local hasBall = context.Ball.LocalPlayerHasBall()
@@ -337,6 +464,14 @@ local function update()
 end
 
 -- Public ----------------------------------------------------------------------------------
+
+function HUDController.GetAbilityButtons()
+	return abilityButtons
+end
+
+function HUDController.ShowBanner(title: string, subtitle: string, color: Color3, seconds: number)
+	showBanner(title, subtitle, color, seconds)
+end
 
 function HUDController.GetTouchButtons(): { [string]: TextButton }?
 	return touchButtons

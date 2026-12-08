@@ -4,6 +4,7 @@
 --          hold Left Shift = sprint · C = ball cam
 -- Gamepad: R2 shoot · X pass · B tackle · L2 sprint · Y ball cam
 -- Touch:   on-screen buttons built by HUDController (sprint is a toggle)
+-- Abilities, ultimate and loadout keys are bound by AbilityController / LoadoutController.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
@@ -76,25 +77,27 @@ local function pass()
 	end
 end
 
-local function lunge(root: BasePart)
-	local look = BallMath.flatUnit(root.CFrame.LookVector)
-	if not look then
+-- Short horizontal burst of the local character. Used by the tackle lunge and by the
+-- predicted movement abilities (Dash, Quick Turn, Elastico).
+function InputController.Burst(root: BasePart, direction: Vector3, speed: number, seconds: number)
+	local flatDirection = BallMath.flatUnit(direction)
+	if not flatDirection then
 		return
 	end
 	local attachment = Instance.new("Attachment")
-	attachment.Name = "LungeAttachment"
+	attachment.Name = "BurstAttachment"
 	attachment.Parent = root
 	local velocity = Instance.new("LinearVelocity")
-	velocity.Name = "Lunge"
+	velocity.Name = "Burst"
 	velocity.Attachment0 = attachment
 	velocity.RelativeTo = Enum.ActuatorRelativeTo.World
 	velocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
 	velocity.PrimaryTangentAxis = Vector3.xAxis
 	velocity.SecondaryTangentAxis = Vector3.zAxis
-	velocity.PlaneVelocity = Vector2.new(look.X, look.Z) * TACKLE.LungeSpeed
+	velocity.PlaneVelocity = Vector2.new(flatDirection.X, flatDirection.Z) * speed
 	velocity.MaxForce = root.AssemblyMass * 2000
 	velocity.Parent = root
-	task.delay(TACKLE.LungeSeconds, function()
+	task.delay(seconds, function()
 		velocity:Destroy()
 		attachment:Destroy()
 	end)
@@ -109,7 +112,8 @@ local function tackle()
 	local root = rootPart()
 	local phase = MatchState:GetAttribute("Phase")
 	if root and phase ~= "Countdown" then
-		lunge(root) -- immediate feel; the server decides if it won the ball
+		-- Immediate feel; the server decides if it won the ball.
+		InputController.Burst(root, root.CFrame.LookVector, TACKLE.LungeSpeed, TACKLE.LungeSeconds)
 	end
 	BallRemote:FireServer("Tackle")
 end
@@ -155,7 +159,7 @@ local function onAction(actionName: string, state: Enum.UserInputState, _input: 
 end
 
 -- Hold-style touch button: tracks the exact touch so sliding off the button still releases.
-local function bindHoldButton(button: GuiButton, onDown: () -> (), onUp: () -> ())
+function InputController.BindHoldButton(button: GuiButton, onDown: () -> (), onUp: () -> ())
 	local activeInput: InputObject? = nil
 	button.InputBegan:Connect(function(input)
 		local kind = input.UserInputType
@@ -187,7 +191,7 @@ function InputController.Start(ctx)
 
 	local buttons = context.HUD.GetTouchButtons()
 	if buttons then
-		bindHoldButton(buttons.Shoot, beginShoot, releaseShoot)
+		InputController.BindHoldButton(buttons.Shoot, beginShoot, releaseShoot)
 		bindTapButton(buttons.Pass, pass)
 		bindTapButton(buttons.Tackle, tackle)
 		bindTapButton(buttons.Sprint, InputController.ToggleSprint)
