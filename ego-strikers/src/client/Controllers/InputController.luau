@@ -1,0 +1,210 @@
+-- Turns PC, gamepad and touch input into requests to the server.
+--
+-- PC:      hold LMB or F = charge shot, release = shoot · E = pass · R = tackle
+--          hold Left Shift = sprint · C = ball cam
+-- Gamepad: R2 shoot · X pass · B tackle · L2 sprint · Y ball cam
+-- Touch:   on-screen buttons built by HUDController (sprint is a toggle)
+
+local ContextActionService = game:GetService("ContextActionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local BalanceConfig = require(Shared.Config.BalanceConfig)
+local BallMath = require(Shared.Util.BallMath)
+
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local BallRemote = Remotes:WaitForChild("BallRemote")
+local PlayerRemote = Remotes:WaitForChild("PlayerRemote")
+local MatchState = ReplicatedStorage:WaitForChild("MatchState")
+
+local SHOT = BalanceConfig.Shot
+local TACKLE = BalanceConfig.Tackle
+
+local localPlayer = Players.LocalPlayer
+
+local InputController = {}
+
+local context
+local charging = false
+local chargeStartedAt = 0
+local sprintKeyHeld = false
+local sprintToggled = false
+local sprintSent = false
+local tackleReadyAt = 0
+
+local function rootPart(): BasePart?
+	local character = localPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	return root :: BasePart?
+end
+
+-- Client-side estimate for the HUD only; the server measures the real charge.
+function InputController.GetChargeAlpha(): number?
+	if not charging then
+		return nil
+	end
+	return math.clamp((os.clock() - chargeStartedAt) / SHOT.MaxChargeSeconds, SHOT.QuickShotCharge, 1)
+end
+
+function InputController.IsSprintToggled(): boolean
+	return sprintToggled
+end
+
+local function beginShoot()
+	if charging or not context.Ball.LocalPlayerHasBall() then
+		return
+	end
+	charging = true
+	chargeStartedAt = os.clock()
+	BallRemote:FireServer("ChargeStart")
+end
+
+local function releaseShoot()
+	if not charging then
+		return
+	end
+	charging = false
+	BallRemote:FireServer("Shoot", context.Camera.GetAimDirection())
+end
+
+local function pass()
+	if context.Ball.LocalPlayerHasBall() then
+		charging = false
+		BallRemote:FireServer("Pass", context.Camera.GetAimDirection())
+	end
+end
+
+local function lunge(root: BasePart)
+	local look = BallMath.flatUnit(root.CFrame.LookVector)
+	if not look then
+		return
+	end
+	local attachment = Instance.new("Attachment")
+	attachment.Name = "LungeAttachment"
+	attachment.Parent = root
+	local velocity = Instance.new("LinearVelocity")
+	velocity.Name = "Lunge"
+	velocity.Attachment0 = attachment
+	velocity.RelativeTo = Enum.ActuatorRelativeTo.World
+	velocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
+	velocity.PrimaryTangentAxis = Vector3.xAxis
+	velocity.SecondaryTangentAxis = Vector3.zAxis
+	velocity.PlaneVelocity = Vector2.new(look.X, look.Z) * TACKLE.LungeSpeed
+	velocity.MaxForce = root.AssemblyMass * 2000
+	velocity.Parent = root
+	task.delay(TACKLE.LungeSeconds, function()
+		velocity:Destroy()
+		attachment:Destroy()
+	end)
+end
+
+local function tackle()
+	local now = os.clock()
+	if now < tackleReadyAt or context.Ball.LocalPlayerHasBall() then
+		return
+	end
+	tackleReadyAt = now + TACKLE.CooldownSeconds
+	local root = rootPart()
+	local phase = MatchState:GetAttribute("Phase")
+	if root and phase ~= "Countdown" then
+		lunge(root) -- immediate feel; the server decides if it won the ball
+	end
+	BallRemote:FireServer("Tackle")
+end
+
+local function syncSprint()
+	local wanted = sprintKeyHeld or sprintToggled
+	if wanted ~= sprintSent then
+		sprintSent = wanted
+		PlayerRemote:FireServer("Sprint", wanted)
+	end
+end
+
+function InputController.ToggleSprint()
+	sprintToggled = not sprintToggled
+	syncSprint()
+end
+
+local function onAction(actionName: string, state: Enum.UserInputState, _input: InputObject)
+	local began = state == Enum.UserInputState.Begin
+	local ended = state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel
+
+	if actionName == "ES_Shoot" then
+		if began then
+			beginShoot()
+		elseif ended then
+			releaseShoot()
+		end
+	elseif actionName == "ES_Pass" and began then
+		pass()
+	elseif actionName == "ES_Tackle" and began then
+		tackle()
+	elseif actionName == "ES_Sprint" then
+		if began then
+			sprintKeyHeld = true
+		elseif ended then
+			sprintKeyHeld = false
+		end
+		syncSprint()
+	elseif actionName == "ES_BallCam" and began then
+		context.Camera.ToggleBallCam()
+	end
+	return Enum.ContextActionResult.Pass
+end
+
+-- Hold-style touch button: tracks the exact touch so sliding off the button still releases.
+local function bindHoldButton(button: GuiButton, onDown: () -> (), onUp: () -> ())
+	local activeInput: InputObject? = nil
+	button.InputBegan:Connect(function(input)
+		local kind = input.UserInputType
+		if activeInput == nil and (kind == Enum.UserInputType.Touch or kind == Enum.UserInputType.MouseButton1) then
+			activeInput = input
+			onDown()
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input == activeInput then
+			activeInput = nil
+			onUp()
+		end
+	end)
+end
+
+local function bindTapButton(button: GuiButton, onTap: () -> ())
+	button.Activated:Connect(onTap)
+end
+
+function InputController.Start(ctx)
+	context = ctx
+
+	ContextActionService:BindAction("ES_Shoot", onAction, false, Enum.UserInputType.MouseButton1, Enum.KeyCode.F, Enum.KeyCode.ButtonR2)
+	ContextActionService:BindAction("ES_Pass", onAction, false, Enum.KeyCode.E, Enum.KeyCode.ButtonX)
+	ContextActionService:BindAction("ES_Tackle", onAction, false, Enum.KeyCode.R, Enum.KeyCode.ButtonB)
+	ContextActionService:BindAction("ES_Sprint", onAction, false, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL2)
+	ContextActionService:BindAction("ES_BallCam", onAction, false, Enum.KeyCode.C, Enum.KeyCode.ButtonY)
+
+	local buttons = context.HUD.GetTouchButtons()
+	if buttons then
+		bindHoldButton(buttons.Shoot, beginShoot, releaseShoot)
+		bindTapButton(buttons.Pass, pass)
+		bindTapButton(buttons.Tackle, tackle)
+		bindTapButton(buttons.Sprint, InputController.ToggleSprint)
+		bindTapButton(buttons.BallCam, context.Camera.ToggleBallCam)
+	end
+
+	-- Losing the ball mid-charge cancels the charge; respawning clears sprint.
+	game:GetService("RunService").Heartbeat:Connect(function()
+		if charging and not context.Ball.LocalPlayerHasBall() then
+			charging = false
+		end
+	end)
+	localPlayer.CharacterAdded:Connect(function()
+		charging = false
+		sprintSent = not (sprintKeyHeld or sprintToggled) -- force a resend
+		syncSprint()
+	end)
+end
+
+return InputController

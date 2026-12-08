@@ -1,0 +1,41 @@
+{
+  "name": "EgoStrikers",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": {
+        "$path": "src/shared"
+      },
+      "Remotes": {
+        "$className": "Folder",
+        "BallRemote": { "$className": "RemoteEvent" },
+        "PlayerRemote": { "$className": "RemoteEvent" },
+        "AbilityRemote": { "$className": "RemoteEvent" },
+        "MatchRemote": { "$className": "RemoteEvent" }
+      },
+      "MatchState": {
+        "$className": "Folder"
+      }
+    },
+    "ServerScriptService": {
+      "EgoStrikersServer": {
+        "$path": "src/server"
+      }
+    },
+    "StarterPlayer": {
+      "$properties": {
+        "CharacterWalkSpeed": 18.0,
+        "CharacterUseJumpPower": false,
+        "CharacterJumpHeight": 0.0,
+        "CameraMinZoomDistance": 9.0,
+        "CameraMaxZoomDistance": 26.0,
+        "EnableMouseLockOption": false
+      },
+      "StarterPlayerScripts": {
+        "EgoStrikersClient": {
+          "$path": "src/client"
+        }
+      }
+    }
+  }
+}
